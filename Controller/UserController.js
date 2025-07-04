@@ -7,6 +7,8 @@ import cloudinary from '../config/cloudinary.js';
 import Razorpay from 'razorpay';
 import Notification from '../Models/Notification.js';
 import mongoose from 'mongoose';
+import crypto from 'crypto';
+
 
 import nodemailer from 'nodemailer';
 
@@ -1200,54 +1202,84 @@ const transporter = nodemailer.createTransport({
   socketTimeout: 10000,      // Increase socket timeout to 10 seconds
 });
 
-
 export const deleteAccount = async (req, res) => {
-  const { email, reason } = req.body; // Get email and reason from request body
-  const { userId } = req.params; // Get userId from request params
+  const { email, reason } = req.body;
 
-  // Validate fields
-  if (!email || !reason || !userId) {
-    return res.status(400).json({ message: 'User ID, email, and reason are required' });
-  }
-
-  // Ensure userId is a valid ObjectId before querying
-  if (!mongoose.Types.ObjectId.isValid(userId)) {
-    return res.status(400).json({ message: 'Invalid user ID format' });
+  // Validate email and reason
+  if (!email || !reason) {
+    return res.status(400).json({ message: 'Email and reason are required' });
   }
 
   try {
-    // Find user by userId (ensure userId is an ObjectId)
-    const user = await User.findById(userId);
+    // Find the user by email
+    const user = await User.findOne({ email });
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // Check if the provided email matches the user's email
-    if (user.email !== email) {
-      return res.status(400).json({ message: 'Email does not match the user account' });
-    }
+    // Generate a unique token for account deletion
+    const token = crypto.randomBytes(20).toString('hex');
+    const deleteLink = `${process.env.BASE_URL}/confirm-delete-account/${token}`;
 
-    // 2️⃣ Send email confirmation (without deleting the user)
+    // Set the deleteToken and deleteTokenExpiration
+    user.deleteToken = token;
+    user.deleteTokenExpiration = Date.now() + 3600000;  // Token expires in 1 hour
+
+    // Log the user object before saving
+    console.log('User before saving:', user);
+
+    // Save the token and expiration time to the database
+    await user.save();  // This should now save the user along with the deleteToken and deleteTokenExpiration
+
+    // Log after saving to confirm
+    console.log('User after saving:', user);
+
+    // Send the confirmation email
     const mailOptions = {
-      from: 'pms226803@gmail.com', // Your email address
-      to: email, // Send to the email provided in the request
+      from: 'pms226803@gmail.com',
+      to: email,
       subject: 'Account Deletion Request Received',
-      text: `Hi ${user.name},\n\nWe have received your account deletion request. We're sorry to see you go! Your request has been processed, and your account is scheduled for deletion.\n\nReason for deletion: ${reason}\n\nIf you have any further queries, feel free to reach out to us.\n\nBest regards,\nYour Team`,
+      text: `Hi ${user.name},\n\nWe have received your account deletion request. To confirm the deletion of your account, please click the link below:\n\n${deleteLink}\n\nReason: ${reason}\n\nIf you have any questions or need further assistance, please feel free to contact us at varahiautomotives@gmail.com.\n\nBest regards,\nYour Team`,
     };
 
-    // Send the email
     await transporter.sendMail(mailOptions);
 
     return res.status(200).json({
       message: 'Account deletion request has been processed. A confirmation email has been sent to the user.',
+      token: token // Send the token in the response
     });
   } catch (err) {
-    console.error('❌ Error in deleteAccount:', err);
+    console.error('Error in deleteAccount:', err);
     return res.status(500).json({ message: 'Something went wrong' });
   }
 };
 
+
+export const confirmDeleteAccount = async (req, res) => {
+  const { token } = req.params;
+
+  try {
+    const user = await User.findOne({
+      deleteToken: token,
+      deleteTokenExpiration: { $gt: Date.now() }, // Check if token is still valid
+    });
+
+    if (!user) {
+      return res.status(400).json({ message: 'Invalid or expired token' });
+    }
+
+    // Token is valid, delete the user account
+    await User.deleteOne({ _id: user._id });
+
+    return res.status(200).json({
+      message: 'Your account has been successfully deleted.',
+    });
+  } catch (err) {
+    console.error('Error in confirmDeleteAccount:', err);
+    return res.status(500).json({ message: 'Something went wrong' });
+  }
+};
 
 
 

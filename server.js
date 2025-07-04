@@ -79,6 +79,6 @@ app.use('/api/car', carRoutes); // Prefix with '/api'
 const port = process.env.PORT || 6061;
 
 app.listen(port, '0.0.0.0', () => {
-  console.log(`🚀 Server running on http://0.0.0.0:${port}`);
+console.log(`🚀 Server running on http://localhost:${port}`);
 });
 

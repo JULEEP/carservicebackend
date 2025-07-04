@@ -62,6 +62,8 @@ const userSchema = new Schema({
     type: String,
     default: null,
   },
+  deleteToken: { type: String, default: null }, // This will store the deletion token
+  deleteTokenExpiration: { type: Date, default: null }, // This will store the expiration time of the token
   profileImage: {
     type: String,
     default: 'default-profile-image.jpg',
