@@ -118,7 +118,8 @@ export const loginUser = async (req, res) => {
     const otp = generateOTP();
     const expiry = Date.now() + 30 * 1000; // 30 seconds
 
-    // Send custom OTP SMS
+    // Send custom OTP SMS (Commented for now)
+    /*
     const message = `Hi ${user.name || "User"}, your OTP is ${otp}. It is valid for 30 seconds.`;
 
     await client.messages.create({
@@ -126,6 +127,7 @@ export const loginUser = async (req, res) => {
       from: twilioPhone,
       to: `+91${mobile}`,
     });
+    */
 
     // Save OTP and expiry
     user.otp = otp;
@@ -133,16 +135,16 @@ export const loginUser = async (req, res) => {
     await user.save();
 
     return res.status(200).json({
-      message: "OTP sent successfully",
+      message: "OTP generated successfully (SMS skipped)",
       mobile,
-      otp, // ✅ include OTP for testing
+      otp, // ✅ OTP sent in response for testing
       name: user.name || null,
       email: user.email || null,
       profileImage: user.profileImage || null,
     });
 
   } catch (error) {
-    console.error("OTP send failed:", error);
+    console.error("OTP generation failed:", error);
     return res.status(500).json({ error: "Internal server error" });
   }
 };
@@ -1282,6 +1284,30 @@ export const confirmDeleteAccount = async (req, res) => {
     });
   }
 };
+
+
+
+export const deleteUser = async (req, res) => {
+  const { userId } = req.params;
+
+  try {
+    // Check if user exists
+    const user = await User.findById(userId);
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    // Delete the user
+    await User.findByIdAndDelete(userId);
+
+    return res.status(200).json({ message: 'User deleted successfully.' });
+  } catch (error) {
+    console.error('Error in deleteUser:', error);
+    return res.status(500).json({ message: 'Something went wrong.' });
+  }
+};
+
 
 
 

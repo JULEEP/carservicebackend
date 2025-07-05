@@ -29,7 +29,7 @@ const app = express();
 
 // ✅ Serve static files from /uploads
 app.use(cors({
-    origin: ['http://localhost:3000', 'http://194.164.148.244:7650', 'https://carrental-shop-kart.vercel.app'],
+    origin: ['http://localhost:3000', 'http://194.164.148.244:7650', 'https://carrental-shop-kart.vercel.app', 'https://carrental-two-sooty.vercel.app'],
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
     credentials: true
 }));

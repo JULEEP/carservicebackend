@@ -23,7 +23,8 @@ import {
      getNearestBranch,
      razorpayWebhook,
      deleteAccount,
-     confirmDeleteAccount
+     confirmDeleteAccount,
+     deleteUser
     } from '../Controller/UserController.js'; // Import UserController
 
 const router = express.Router();
@@ -68,6 +69,8 @@ router.get('/documents/:userId', getUserDocuments)
 router.get('/getreffercode/:userId', getReferralCode)
 router.post('/deleteaccount', deleteAccount)
 router.get('/confirm-delete-account/:token', confirmDeleteAccount);
+router.delete('/delete-user/:userId', deleteUser);
+
 
 
 router.post('/razorpay-webhook', express.json({ type: '*/*' }), razorpayWebhook);
