@@ -1246,7 +1246,7 @@ export const deleteAccount = async (req, res) => {
     await transporter.sendMail(mailOptions);
 
     return res.status(200).json({
-      message: 'Account deletion request has been processed. A confirmation email has been sent to the user.',
+      message: 'Account deletion request has been processed.We are send mail shortly.Please check your email and confirm the link to delete.',
       token: token // Send the token in the response
     });
   } catch (err) {
@@ -1280,6 +1280,8 @@ export const confirmDeleteAccount = async (req, res) => {
     return res.status(500).json({ message: 'Something went wrong' });
   }
 };
+
+
 
 
 
