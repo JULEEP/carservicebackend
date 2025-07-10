@@ -115,29 +115,20 @@ export const loginUser = async (req, res) => {
       return res.status(404).json({ error: "User with this mobile number does not exist" });
     }
 
-    const otp = generateOTP();
+    // 🔐 Use special OTP for a specific mobile number
+    const otp = mobile === "1234567890" ? "1234" : generateOTP();
     const expiry = Date.now() + 30 * 1000; // 30 seconds
-
-    // Send custom OTP SMS (Commented for now)
-    /*
-    const message = `Hi ${user.name || "User"}, your OTP is ${otp}. It is valid for 30 seconds.`;
-
-    await client.messages.create({
-      body: message,
-      from: twilioPhone,
-      to: `+91${mobile}`,
-    });
-    */
 
     // Save OTP and expiry
     user.otp = otp;
     user.otpExpires = expiry;
     await user.save();
 
+    // Skipping SMS for now
     return res.status(200).json({
       message: "OTP generated successfully (SMS skipped)",
       mobile,
-      otp, // ✅ OTP sent in response for testing
+      otp, // ✅ Sent for testing
       name: user.name || null,
       email: user.email || null,
       profileImage: user.profileImage || null,
@@ -148,6 +139,7 @@ export const loginUser = async (req, res) => {
     return res.status(500).json({ error: "Internal server error" });
   }
 };
+
 
 
 
@@ -1242,7 +1234,7 @@ export const deleteAccount = async (req, res) => {
       from: 'pms226803@gmail.com',
       to: email,
       subject: 'Account Deletion Request Received',
-      text: `Hi ${user.name},\n\nWe have received your account deletion request. To confirm the deletion of your account, please click the link below:\n\n${deleteLink}\n\nReason: ${reason}\n\nIf you have any questions or need further assistance, please feel free to contact us at varahiautomotives@gmail.com.\n\nBest regards,\nYour Team`,
+      text: `Hi ${user.name},\n\nWe have received your account deletion request. To confirm the deletion of your account, please click the link below:\n\n${deleteLink}\n\nReason: ${reason}\n\nIf you have any questions or need further assistance, please feel free to contact us at spprtcrrntl@gmail.com.\n\nBest regards,\nYour Team`,
     };
 
     await transporter.sendMail(mailOptions);
