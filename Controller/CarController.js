@@ -257,20 +257,36 @@ export const AllCars = async (req, res) => {
   try {
     const { userId, type, fuel, seats } = req.query;
 
+    // Common filters for car status
+    const baseFilter = {
+      status: 'active',
+      runningStatus: 'Available'
+    };
+    if (type) baseFilter.type = type;
+    if (fuel) baseFilter.fuel = fuel;
+    if (seats) baseFilter.seats = parseInt(seats);
+
+    // If no userId, return default 5 cars
     if (!userId) {
-      return res.status(400).json({ message: 'userId is required in query' });
+      const defaultCars = await Car.find(baseFilter).limit(5);
+      return res.status(200).json({
+        message: 'Default cars fetched successfully',
+        cars: defaultCars
+      });
     }
 
     const user = await User.findById(userId);
     if (!user || !user.location || !Array.isArray(user.location.coordinates)) {
-      return res.status(404).json({ message: 'User or location not found' });
+      const defaultCars = await Car.find(baseFilter).limit(5);
+      return res.status(200).json({
+        message: 'User or location not found, showing default cars',
+        cars: defaultCars
+      });
     }
 
     const userCoords = user.location.coordinates; // [lng, lat]
-
-    const filter = {
-      status: 'active',
-      runningStatus: 'Available',
+    const geoFilter = {
+      ...baseFilter,
       'branch.location': {
         $near: {
           $geometry: {
@@ -283,41 +299,20 @@ export const AllCars = async (req, res) => {
       }
     };
 
-    if (type) filter.type = type;
-    if (fuel) filter.fuel = fuel;
-    if (seats) filter.seats = parseInt(seats);
+    const nearbyCars = await Car.find(geoFilter);
 
-    const nearbyCars = await Car.find(filter);
-
+    // If no nearby cars, return default
     if (!nearbyCars || nearbyCars.length === 0) {
-      return res.status(404).json({ message: 'No nearby branch found' });
+      const defaultCars = await Car.find(baseFilter).limit(5);
+      return res.status(200).json({
+        message: 'No nearby cars found, showing default cars',
+        cars: defaultCars
+      });
     }
 
     return res.status(200).json({
       message: 'Nearby branches with available cars found successfully',
-      cars: nearbyCars.map(car => ({
-        _id: car._id,
-        carName: car.carName,
-        model: car.model,
-        year: car.year,
-        pricePerHour: car.pricePerHour,
-        pricePerDay: car.pricePerDay,
-        extendedPrice: car.extendedPrice,
-        delayPerHour: car.delayPerHour,
-        delayPerDay: car.delayPerDay,
-        vehicleNumber: car.vehicleNumber,
-        carImage: car.carImage,
-        carDocs: car.carDocs,
-        carType: car.carType,
-        fuel: car.fuel,
-        seats: car.seats,
-        type: car.type,
-        description: car.description,
-        location: car.location,
-        status: car.status,
-        runningStatus: car.runningStatus,
-        branch: car.branch
-      }))
+      cars: nearbyCars
     });
 
   } catch (error) {
@@ -328,6 +323,7 @@ export const AllCars = async (req, res) => {
     });
   }
 };
+
 
 
 

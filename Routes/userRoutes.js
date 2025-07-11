@@ -24,7 +24,8 @@ import {
      razorpayWebhook,
      deleteAccount,
      confirmDeleteAccount,
-     deleteUser
+     deleteUser,
+     submitContactForm
     } from '../Controller/UserController.js'; // Import UserController
 
 const router = express.Router();
@@ -70,6 +71,7 @@ router.get('/getreffercode/:userId', getReferralCode)
 router.post('/deleteaccount', deleteAccount)
 router.get('/confirm-delete-account/:token', confirmDeleteAccount);
 router.delete('/delete-user/:userId', deleteUser);
+router.post('/contact', submitContactForm)
 
 
 

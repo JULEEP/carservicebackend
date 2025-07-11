@@ -8,6 +8,7 @@ import Razorpay from 'razorpay';
 import Notification from '../Models/Notification.js';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
+import Contact from '../Models/Contact.js';
 
 
 import nodemailer from 'nodemailer';
@@ -1297,6 +1298,35 @@ export const deleteUser = async (req, res) => {
   } catch (error) {
     console.error('Error in deleteUser:', error);
     return res.status(500).json({ message: 'Something went wrong.' });
+  }
+};
+
+
+// Handle form submission
+export const submitContactForm = async (req, res) => {
+  try {
+    const { name, email, message } = req.body;
+
+    // Validate data
+    if (!name || !email || !message) {
+      return res.status(400).json({ message: "All fields are required." });
+    }
+
+    // Create a new contact entry
+    const newContact = new Contact({
+      name,
+      email,
+      message,
+    });
+
+    // Save to database
+    await newContact.save();
+
+    // Respond with success
+    res.status(201).json({ message: "Your message has been sent!" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error, please try again later." });
   }
 };
 
