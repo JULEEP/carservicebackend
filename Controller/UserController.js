@@ -8,7 +8,6 @@ import Razorpay from 'razorpay';
 import Notification from '../Models/Notification.js';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
-import Contact from '../Models/Contact.js';
 
 
 import nodemailer from 'nodemailer';
@@ -22,7 +21,7 @@ dotenv.config();
 
 // Twilio credentials
 const accountSid = 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
-const authToken = '724cbf82d7e3c8a0462efb98ba713d4a'; // 🔒 Replace with actual
+const authToken = 'c623dd368248f84be06e643750fae2f0'; // 🔒 Replace with actual
 const twilioPhone = '+19123489710';
 
 const client = twilio(accountSid, authToken);
@@ -101,7 +100,6 @@ export const registerUser = async (req, res) => {
 };
 
 
-// 📲 Send OTP + Login
 export const loginUser = async (req, res) => {
   const { mobile } = req.body;
 
@@ -116,30 +114,45 @@ export const loginUser = async (req, res) => {
       return res.status(404).json({ error: "User with this mobile number does not exist" });
     }
 
-    // 🔐 Use special OTP for a specific mobile number
-    const otp = mobile === "1234567890" ? "1234" : generateOTP();
+    const isTestMobile = mobile === "1234567890";
+    const otp = isTestMobile ? "1234" : generateOTP();
     const expiry = Date.now() + 30 * 1000; // 30 seconds
 
-    // Save OTP and expiry
     user.otp = otp;
     user.otpExpires = expiry;
     await user.save();
 
-    // Skipping SMS for now
+    if (!isTestMobile) {
+      try {
+        await client.messages.create({
+          body: `Varahi Self Drive Cars\nYour login OTP is ${otp}. This code is valid for 30 seconds.\nPlease do not share it with anyone.`,
+          from: twilioPhone,
+          to: `+91${mobile}`,
+        });
+      } catch (twilioErr) {
+        console.error("❌ Twilio error:", twilioErr);
+        return res.status(500).json({ error: "Failed to send OTP via SMS" });
+      }
+    } else {
+      console.log(`📱 Test mobile used (${mobile}), static OTP ${otp} generated.`);
+    }
+
     return res.status(200).json({
-      message: "OTP generated successfully (SMS skipped)",
+      message: "OTP sent successfully",
       mobile,
-      otp, // ✅ Sent for testing
       name: user.name || null,
       email: user.email || null,
       profileImage: user.profileImage || null,
+      otp, // 👉 Include OTP here for testing
     });
 
   } catch (error) {
-    console.error("OTP generation failed:", error);
+    console.error("❌ OTP generation failed:", error);
     return res.status(500).json({ error: "Internal server error" });
   }
 };
+
+
 
 
 
@@ -828,46 +841,65 @@ export const extendBooking = async (req, res) => {
 
 export const addToWallet = async (req, res) => {
   const { userId } = req.params;
-  const { amount } = req.body;
+  const { amount, transactionId } = req.body;
 
-  // Validate the amount input
+  // Validate input
   if (!amount || isNaN(amount) || amount <= 0) {
     return res.status(400).json({ error: 'Invalid amount' });
   }
+  if (!transactionId) {
+    return res.status(400).json({ error: 'Transaction ID is required' });
+  }
 
   try {
-    // Find the user in the database
+    // 1️⃣ Fetch and verify payment from Razorpay
+    let paymentInfo = await razorpay.payments.fetch(transactionId);
+    if (!paymentInfo) {
+      return res.status(404).json({ error: 'Payment not found' });
+    }
+
+    // 2️⃣ If only authorized, capture the payment
+    if (paymentInfo.status === 'authorized') {
+      try {
+        await razorpay.payments.capture(transactionId, amount * 100, 'INR');
+        paymentInfo = await razorpay.payments.fetch(transactionId); // refresh payment info
+      } catch (err) {
+        console.error('❌ Payment capture failed:', err);
+        return res.status(500).json({ error: 'Payment capture failed' });
+      }
+    }
+
+    // 3️⃣ Final check
+    if (paymentInfo.status !== 'captured') {
+      return res.status(400).json({ error: `Payment not captured. Status: ${paymentInfo.status}` });
+    }
+
+    // 4️⃣ Find the user
     const user = await User.findById(userId);
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    // Calculate the new total wallet amount by adding the new credit amount
-    const newTotalWalletAmount = user.totalWalletAmount + Number(amount);
-
-    // Create a new transaction object
+    // 5️⃣ Create wallet transaction
     const newTransaction = {
       amount: Number(amount),
-      type: 'credit', // Assuming you're adding money to the wallet (credit)
+      type: 'credit',
       message: 'Paid To Wallet',
-      date: new Date()
+      date: new Date(),
+      transactionId
     };
 
-    // Add the new transaction to the user's wallet
     user.wallet.push(newTransaction);
+    user.totalWalletAmount += Number(amount);
 
-    // Update the total wallet amount in the user's schema
-    user.totalWalletAmount = newTotalWalletAmount;
-
-    // Save the user document with the updated wallet and totalWalletAmount
     await user.save();
 
-    // Return the response with the updated wallet and transaction details
     res.json({
       message: 'Amount added to wallet',
-      totalWalletAmount: user.totalWalletAmount,  // The updated total wallet amount
+      totalWalletAmount: user.totalWalletAmount,
       wallet: user.wallet
     });
+
   } catch (err) {
-    console.error('Error in adding to wallet:', err);
+    console.error('❌ Error in addToWallet:', err);
     res.status(500).json({ error: 'Server error' });
   }
 };
@@ -1302,33 +1334,33 @@ export const deleteUser = async (req, res) => {
 };
 
 
-// Handle form submission
-export const submitContactForm = async (req, res) => {
-  try {
-    const { name, email, message } = req.body;
+// // Handle form submission
+// export const submitContactForm = async (req, res) => {
+//   try {
+//     const { name, email, message } = req.body;
 
-    // Validate data
-    if (!name || !email || !message) {
-      return res.status(400).json({ message: "All fields are required." });
-    }
+//     // Validate data
+//     if (!name || !email || !message) {
+//       return res.status(400).json({ message: "All fields are required." });
+//     }
 
-    // Create a new contact entry
-    const newContact = new Contact({
-      name,
-      email,
-      message,
-    });
+//     // Create a new contact entry
+//     const newContact = new Contact({
+//       name,
+//       email,
+//       message,
+//     });
 
-    // Save to database
-    await newContact.save();
+//     // Save to database
+//     await newContact.save();
 
-    // Respond with success
-    res.status(201).json({ message: "Your message has been sent!" });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: "Server error, please try again later." });
-  }
-};
+//     // Respond with success
+//     res.status(201).json({ message: "Your message has been sent!" });
+//   } catch (error) {
+//     console.error(error);
+//     res.status(500).json({ message: "Server error, please try again later." });
+//   }
+// };
 
 
 

@@ -25,31 +25,32 @@ const userSchema = new Schema({
       ref: 'Booking',
     },
   ],
-  wallet: [
-    {
-      amount: {
-        type: Number,
-        required: true,
-      },
-      type: {
-        type: String,
-        enum: ['credit', 'debit'],
-        required: true,
-      },
-      message: {
-        type: String,
-        default: '',
-      },
-      date: {
-        type: Date,
-        default: Date.now,
-      },
+ wallet: [
+  {
+    amount: {
+      type: Number,
     },
-  ],
-  totalWalletAmount: {
-    type: Number,
-    default: 0,
-  },
+    type: {
+      type: String,
+      enum: ['credit', 'debit'],
+    },
+    message: {
+      type: String,
+      default: ''
+    },
+    date: {
+      type: Date,
+      default: Date.now
+    },
+    transactionId: {
+      type: String, // Razorpay payment ID
+    }
+  }
+],
+totalWalletAmount: {
+  type: Number,
+  default: 0
+},
   referredBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
