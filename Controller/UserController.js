@@ -1403,12 +1403,19 @@ export const razorpayWebhook = async (req, res) => {
 const transporter = nodemailer.createTransport({
   service: 'gmail',
   auth: {
-    user: 'pms226803@gmail.com', // Your email address
-    pass: 'nrasbifqxsxzurrm', // Use your app password here
+    user: 'pms226803@gmail.com',
+    pass: 'nrasbifqxsxzurrm',
   },
+  host: 'smtp.gmail.com',
+  port: 587,
+  secure: false,
+  requireTLS: true,
   tls: {
-    rejectUnauthorized: false, // Allow insecure connections (for debugging)
-  }
+    rejectUnauthorized: false
+  },
+  connectionTimeout: 60000,
+  greetingTimeout: 30000,
+  socketTimeout: 60000
 });
 
 export const deleteAccount = async (req, res) => {
