@@ -10,6 +10,9 @@ const userSchema = new Schema({
     type: String,
     lowercase: true,
   },
+    password: {
+    type: String,
+  },
   mobile: {
     type: String,
   },
@@ -93,25 +96,31 @@ totalWalletAmount: {
   ],
 
   documents: {
-    aadharCard: {
-      url: { type: String },
-      uploadedAt: { type: Date },
-      status: {
-        type: String,
-        enum: ['pending', 'approved', 'rejected'],
-        default: 'pending',
-      },
+  aadharCard: {
+    url: { type: String },
+    uploadedAt: { type: Date },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected', 'verified'],
+      default: 'pending',
     },
-    drivingLicense: {
-      url: { type: String },
-      uploadedAt: { type: Date },
-      status: {
-        type: String,
-        enum: ['pending', 'approved', 'rejected'],
-        default: 'pending',
-      },
-    },
+    extractedText: { type: String },
+    regexUsed: { type: String },
+    message: { type: String }  // 👈 add this
   },
+  drivingLicense: {
+    url: { type: String },
+    uploadedAt: { type: Date },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected', 'verified'],
+      default: 'pending',
+    },
+    extractedText: { type: String },
+    regexUsed: { type: String },
+    message: { type: String }  // 👈 add this
+  },
+},
 }, {
   timestamps: true,
 });

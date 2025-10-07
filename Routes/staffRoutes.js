@@ -20,7 +20,7 @@ import {
     uploadCarImagesBeforePickup,
     uploadCarReturnImages,
     verifyStaffOtp,
-    resendStaffOTP,
+    //resendStaffOTP,
     uploadUserDocumentsByStaff,
     uploadDelayedPaymentProof
  } from '../Controller/StaffController.js'; // Import StaffController
@@ -32,7 +32,7 @@ router.post('/register', registerStaff);
 
 // Staff Login Route (OTP generation)
 router.post('/login', loginStaff);
-router.post("/resend-staff-otp", resendStaffOTP);
+//router.post("/resend-staff-otp", resendStaffOTP);
 router.post('/verify-staff-otp', verifyStaffOtp); // Verify OTP
 
 // Staff OTP Verification Route

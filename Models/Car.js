@@ -90,9 +90,13 @@ vehicleNumber: { type: String },
   },
    status: {
     type: String,
-    enum: ['active', 'onHold'],  // ✅ Enum values
+    enum: ['active', 'onHold', 'underRepair'],  // ✅ Enum values
     default: 'active',          // ✅ Default value
   },
+  bookedStatus: {
+  type: [String],
+  default: []
+},
   createdAt: {
     type: Date,
     default: Date.now,

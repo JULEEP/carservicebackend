@@ -7,25 +7,33 @@ import Booking from '../Models/Booking.js';
 import cloudinary from '../config/cloudinary.js';
 import User from '../Models/User.js';
 import puppeteer from 'puppeteer';
-import twilio from 'twilio';
+//import twilio from 'twilio';
 import ejs from 'ejs';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import axios from 'axios';
+import FormData from 'form-data';
+import https from 'https';
+import moment from 'moment';
 
 
 
 
 // Twilio credentials (store in .env ideally)
-const accountSid = 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
-const authToken = '724cbf82d7e3c8a0462efb98ba713d4a';
-const twilioPhone = '+19123489710';
+// const accountSid = 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
+// const authToken = '724cbf82d7e3c8a0462efb98ba713d4a';
+// const twilioPhone = '+19123489710';
+
+// const accountSid = 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
+// const authToken = 'c623dd368248f84be06e643750fae2f0'; // 🔒 Replace with actual
+// const twilioPhone = '+19123489710';
 
 
 // Get __dirname in ES module
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const client = twilio(accountSid, authToken);
+//const client = twilio(accountSid, authToken);
 
 // 🔢 Generate 4-digit OTP
 const generateOTP = () => {
@@ -109,8 +117,8 @@ export const loginStaff = async (req, res) => {
       return res.status(404).json({ error: "Mobile number is not registered" });
     }
 
-    // 🔐 Generate 4-digit OTP
-    const otp = generateOTP();
+    // 🔐 Set static OTP to '1234'
+    const otp = "1234";
 
     // ⏳ Set OTP expiry to 30 seconds from now
     const expiry = Date.now() + 30 * 1000;
@@ -118,7 +126,8 @@ export const loginStaff = async (req, res) => {
     staff.otpExpires = expiry;
     await staff.save();
 
-    // 📲 Send OTP via Twilio
+    // 📲 Send OTP via Twilio (Commented out for now)
+    /*
     const message = await client.messages.create({
       body: `Your OTP is ${otp}. It is valid for 30 seconds.`,
       from: twilioPhone,
@@ -126,6 +135,7 @@ export const loginStaff = async (req, res) => {
     });
 
     console.log(`OTP sent to ${mobile}: SID ${message.sid}`);
+    */
 
     return res.status(200).json({
       message: "OTP sent successfully",
@@ -147,62 +157,63 @@ export const loginStaff = async (req, res) => {
 };
 
 
+
 // 🔁 Resend OTP for Staff
-export const resendStaffOTP = async (req, res) => {
-  const { mobile } = req.body;
+// export const resendStaffOTP = async (req, res) => {
+//   const { mobile } = req.body;
 
-  if (!mobile) {
-    return res.status(400).json({ error: "Mobile number is required" });
-  }
+//   if (!mobile) {
+//     return res.status(400).json({ error: "Mobile number is required" });
+//   }
 
-  try {
-    const staff = await Staff.findOne({ mobile });
+//   try {
+//     const staff = await Staff.findOne({ mobile });
 
-    if (!staff) {
-      return res.status(404).json({ error: "Mobile number is not registered" });
-    }
+//     if (!staff) {
+//       return res.status(404).json({ error: "Mobile number is not registered" });
+//     }
 
-    // 🕒 Optional Cooldown Check: Don’t allow resend if last OTP still active
-    if (staff.otpExpires && Date.now() < staff.otpExpires - 15000) {
-      return res.status(429).json({ error: "Please wait a few seconds before requesting another OTP." });
-    }
+//     // 🕒 Optional Cooldown Check: Don’t allow resend if last OTP still active
+//     if (staff.otpExpires && Date.now() < staff.otpExpires - 15000) {
+//       return res.status(429).json({ error: "Please wait a few seconds before requesting another OTP." });
+//     }
 
-    // 🔐 Generate new OTP
-    const otp = generateOTP();
-    const expiry = Date.now() + 30 * 1000; // 30 seconds
+//     // 🔐 Generate new OTP
+//     const otp = generateOTP();
+//     const expiry = Date.now() + 30 * 1000; // 30 seconds
 
-    // Save new OTP
-    staff.otp = otp;
-    staff.otpExpires = expiry;
-    await staff.save();
+//     // Save new OTP
+//     staff.otp = otp;
+//     staff.otpExpires = expiry;
+//     await staff.save();
 
-    // 📲 Send OTP via Twilio
-    const message = await client.messages.create({
-      body: `Your new OTP is ${otp}. It is valid for 30 seconds.`,
-      from: twilioPhone,
-      to: `+91${mobile}`
-    });
+//     // 📲 Send OTP via Twilio
+//     const message = await client.messages.create({
+//       body: `Your new OTP is ${otp}. It is valid for 30 seconds.`,
+//       from: twilioPhone,
+//       to: `+91${mobile}`
+//     });
 
-    console.log(`Resent OTP to ${mobile}: SID ${message.sid}`);
+//     console.log(`Resent OTP to ${mobile}: SID ${message.sid}`);
 
-    return res.status(200).json({
-      message: "OTP resent successfully",
-      otp, // ⚠️ For dev/testing only — remove in production
-      expiresIn: 30,
-      staff: {
-        _id: staff._id,
-        name: staff.name,
-        email: staff.email,
-        mobile: staff.mobile,
-        profileImage: staff.profileImage || 'default-profile.jpg',
-      }
-    });
+//     return res.status(200).json({
+//       message: "OTP resent successfully",
+//       otp, // ⚠️ For dev/testing only — remove in production
+//       expiresIn: 30,
+//       staff: {
+//         _id: staff._id,
+//         name: staff.name,
+//         email: staff.email,
+//         mobile: staff.mobile,
+//         profileImage: staff.profileImage || 'default-profile.jpg',
+//       }
+//     });
 
-  } catch (error) {
-    console.error("Resend OTP error:", error);
-    return res.status(500).json({ error: "Failed to resend OTP", details: error.message });
-  }
-};
+//   } catch (error) {
+//     console.error("Resend OTP error:", error);
+//     return res.status(500).json({ error: "Failed to resend OTP", details: error.message });
+//   }
+// };
 
 
 
@@ -1203,15 +1214,28 @@ export const verifyReturnOTP = async (req, res) => {
       return res.status(400).json({ message: 'Invalid return OTP' });
     }
 
-    // ✅ Mark booking complete
+    // Mark booking completed
     booking.status = 'completed';
     booking.returnOTP = null;
 
-    // ✅ Generate final PDF and store link
+    // Generate final PDF
     const pdfUrl = await generateFinalBookingPDF(booking);
     booking.finalBookingPDF = pdfUrl;
-
     await booking.save();
+
+    // Remove booking message from car.bookedStatus
+    const car = booking.carId;
+
+    // Format dates exactly same as in createBooking
+    const formattedStartDate = moment(booking.rentalStartDate).format("DD MMM YYYY");
+    const formattedEndDate = moment(booking.rentalEndDate).format("DD MMM YYYY");
+
+    const messageToRemove = `📅 Booked from ${formattedStartDate} (${booking.from}) to ${formattedEndDate} (${booking.to})`;
+
+    if (Array.isArray(car.bookedStatus)) {
+      car.bookedStatus = car.bookedStatus.filter(msg => msg !== messageToRemove);
+      await car.save();
+    }
 
     return res.status(200).json({
       message: 'Return OTP verified, booking completed successfully',
@@ -1221,7 +1245,7 @@ export const verifyReturnOTP = async (req, res) => {
 
   } catch (err) {
     console.error('Error verifying return OTP:', err);
-    return res.status(500).json({ message: 'Server error' });
+    return res.status(500).json({ message: 'Server error', error: err.message });
   }
 };
 
@@ -1462,80 +1486,179 @@ export const uploadCarReturnImages = async (req, res) => {
 }
 
 
+const OCR_API_KEY = '2c4dc44f7e88957';
+const OCR_API_URL = 'https://api.ocr.space/parse/imageurl';
+
+// Helper to download file from URL locally
+const downloadFile = (url, dest) =>
+  new Promise((resolve, reject) => {
+    const file = fs.createWriteStream(dest);
+    https.get(url, (res) => {
+      res.pipe(file);
+      file.on("finish", () => file.close(() => resolve(dest)));
+    }).on("error", (err) => {
+      fs.unlink(dest, () => reject(err));
+    });
+  });
+
+// OCR.Space API call
+const ocrSpace = async (filePath) => {
+  try {
+    const form = new FormData();
+    form.append("file", fs.createReadStream(filePath));
+    form.append("language", "eng");
+    form.append("isOverlayRequired", "false");
+
+    const response = await axios.post(
+      "https://api.ocr.space/parse/image",
+      form,
+      {
+        headers: {
+          ...form.getHeaders(),
+          apikey: "helloworld", // free API key, replace with your own
+        },
+        maxBodyLength: Infinity,
+      }
+    );
+
+    if (response.data.IsErroredOnProcessing) {
+      throw new Error(response.data.ErrorMessage || "OCR processing error");
+    }
+
+    return response.data.ParsedResults[0].ParsedText;
+  } catch (error) {
+    console.error("🛑 OCR.Space failed:", error.message);
+    return null;
+  }
+};
+
 export const uploadUserDocumentsByStaff = async (req, res) => {
   try {
-    const userId = req.params.userId;
-
+    const { userId } = req.params;
     const user = await User.findById(userId);
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
+    if (!user)
+      return res.status(404).json({ message: "User not found" });
 
     const hasAadhar = req.files?.aadharCard;
     const hasLicense = req.files?.drivingLicense;
-
     if (!hasAadhar && !hasLicense) {
       return res.status(400).json({
-        message: 'Please upload at least Aadhar card or Driving License.',
+        message:
+          "Please upload at least Aadhar card or Driving License.",
       });
     }
 
     const uploadedDocs = {};
+    const userName = user.name?.toLowerCase().trim() || "";
 
+    // ✅ helper with validation
+    const validateDocument = (text, regexPattern, docType) => {
+      const regex = new RegExp(regexPattern);
+      let status = "pending";
+      let message = "";
+
+      if (!text) {
+        status = "pending";
+        message = `${docType} could not be read by OCR.`;
+      } else if (regex.test(text)) {
+        if (text.toLowerCase().includes(userName)) {
+          status = "verified";
+          message = `${docType} verified successfully.`;
+        } else {
+          status = "rejected";
+          message = `${docType} number format valid but name mismatch with user profile.`;
+        }
+      } else {
+        status = "rejected";
+        message = `${docType} format invalid or not detected.`;
+      }
+
+      return { status, message };
+    };
+
+    // Aadhaar
     if (hasAadhar) {
-      const result = await cloudinary.uploader.upload(
+      const aadharUpload = await cloudinary.uploader.upload(
         req.files.aadharCard.tempFilePath,
-        { folder: 'user_documents/aadhar' }
+        { folder: "user_documents/aadhar" }
+      );
+
+      const tempPath = path.join(
+        "./tmp",
+        `aadhar_${Date.now()}${path.extname(aadharUpload.secure_url)}`
+      );
+      await downloadFile(aadharUpload.secure_url, tempPath);
+      const text = await ocrSpace(tempPath);
+      fs.unlink(tempPath, () => {});
+
+      const aadharRegex = "\\b\\d{4}\\s?\\d{4}\\s?\\d{4}\\b";
+      const { status, message } = validateDocument(
+        text,
+        aadharRegex,
+        "Aadhar"
       );
 
       uploadedDocs.aadharCard = {
-        url: result.secure_url,
+        url: aadharUpload.secure_url,
         uploadedAt: new Date(),
-        status: 'pending',
+        status,
+        message, // ✅ always included
+        extractedText: text || "",
+        regexUsed: aadharRegex,
       };
     }
 
+    // Driving License
     if (hasLicense) {
-      const result = await cloudinary.uploader.upload(
+      const licenseUpload = await cloudinary.uploader.upload(
         req.files.drivingLicense.tempFilePath,
-        { folder: 'user_documents/license' }
+        { folder: "user_documents/license" }
+      );
+
+      const tempPath = path.join(
+        "./tmp",
+        `license_${Date.now()}${path.extname(
+          licenseUpload.secure_url
+        )}`
+      );
+      await downloadFile(licenseUpload.secure_url, tempPath);
+      const text = await ocrSpace(tempPath);
+      fs.unlink(tempPath, () => {});
+
+      const dlRegex =
+        "([A-Z]{2}[- ]?\\d{2}[- ]?\\d{11}|\\b\\d{16}\\b)";
+      const { status, message } = validateDocument(
+        text,
+        dlRegex,
+        "Driving License"
       );
 
       uploadedDocs.drivingLicense = {
-        url: result.secure_url,
+        url: licenseUpload.secure_url,
         uploadedAt: new Date(),
-        status: 'pending',
+        status,
+        message, // ✅ always included
+        extractedText: text || "",
+        regexUsed: dlRegex,
       };
     }
 
-    // Merge or update the documents in the user model
-    if (!user.documents) {
-      user.documents = {};
-    }
-
-    for (const [key, value] of Object.entries(uploadedDocs)) {
-      user.documents[key] = {
-        ...(user.documents[key] || {}),
-        ...value,
-      };
-    }
-
+    // ✅ Save
+    user.documents = { ...user.documents, ...uploadedDocs };
     await user.save();
 
     return res.status(200).json({
-      message: 'Documents uploaded/updated successfully by staff',
+      message: "Documents uploaded and processed successfully by staff",
       documents: user.documents,
     });
-
   } catch (error) {
-    console.error(error);
+    console.error("🛑 Upload error:", error);
     return res.status(500).json({
-      message: 'Error uploading documents',
+      message: "Error uploading or verifying documents",
       error: error.message,
     });
   }
 };
-
 
 
 export const uploadDelayedPaymentProof = async (req, res) => {

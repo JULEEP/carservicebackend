@@ -2,6 +2,8 @@ import Car from "../Models/Car.js";
 import Banner from "../Models/Banner.js";
 import cloudinary from "../config/cloudinary.js";
 import User from "../Models/User.js";
+import Booking from "../Models/Booking.js";
+import moment from 'moment'
 // Add a new car
 
 
@@ -255,78 +257,114 @@ export const getAllCars = async (req, res) => {
 
 export const AllCars = async (req, res) => {
   try {
-    const { userId, type, fuel, seats } = req.query;
+    const {
+      userId,
+      type,
+      fuel,
+      seats,
+      rentalStartDate,
+      rentalEndDate,
+      from,
+      to
+    } = req.query;
 
-    // Common filters for car status
-    const baseFilter = {
-      status: 'active',
-      runningStatus: 'Available'
-    };
+    const baseFilter = { status: 'active' };
     if (type) baseFilter.type = type;
     if (fuel) baseFilter.fuel = fuel;
     if (seats) baseFilter.seats = parseInt(seats);
 
-    // If no userId, return default 5 cars
+    let cars = [];
+
     if (!userId) {
-      const defaultCars = await Car.find(baseFilter).limit(5);
-      return res.status(200).json({
-        message: 'Default cars fetched successfully',
-        cars: defaultCars
-      });
-    }
+      // No userId, just fetch cars with baseFilter limit 20
+      cars = await Car.find(baseFilter).limit(20);
+    } else {
+      // Try to get user and their location
+      const user = await User.findById(userId);
 
-    const user = await User.findById(userId);
-    if (!user || !user.location || !Array.isArray(user.location.coordinates)) {
-      const defaultCars = await Car.find(baseFilter).limit(5);
-      return res.status(200).json({
-        message: 'User or location not found, showing default cars',
-        cars: defaultCars
-      });
-    }
-
-    const userCoords = user.location.coordinates; // [lng, lat]
-    const geoFilter = {
-      ...baseFilter,
-      'branch.location': {
-        $near: {
-          $geometry: {
-            type: 'Point',
-            coordinates: userCoords,
+      if (!user || !user.location?.coordinates) {
+        // No user or no coordinates, fallback to base filter
+        cars = await Car.find(baseFilter).limit(20);
+      } else {
+        // User has location, use geo query
+        const geoFilter = {
+          ...baseFilter,
+          'branch.location': {
+            $near: {
+              $geometry: { type: 'Point', coordinates: user.location.coordinates },
+              $minDistance: 0,
+              $maxDistance: 50000,
+            },
           },
-          $minDistance: 0,
-          $maxDistance: 50000, // 50 km
+        };
+
+        cars = await Car.find(geoFilter);
+
+        // Fallback: if no cars found near user, fetch without geo filter
+        if (cars.length === 0) {
+          console.log('No cars found near user, fetching without location filter');
+          cars = await Car.find(baseFilter).limit(20);
         }
       }
-    };
-
-    const nearbyCars = await Car.find(geoFilter);
-
-    // If no nearby cars, return default
-    if (!nearbyCars || nearbyCars.length === 0) {
-      const defaultCars = await Car.find(baseFilter).limit(5);
-      return res.status(200).json({
-        message: 'No nearby cars found, showing default cars',
-        cars: defaultCars
-      });
     }
 
-    return res.status(200).json({
-      message: 'Nearby branches with available cars found successfully',
-      cars: nearbyCars
-    });
+    // Default rental date/time if not provided: today and tomorrow, 9 AM to 11 PM
+    const defaultStartDate = moment().format('YYYY-MM-DD');
+    const defaultEndDate = moment().add(1, 'day').format('YYYY-MM-DD');
+    const defaultFrom = '09:00 AM';
+    const defaultTo = '11:00 PM';
 
+    const userRentalStartDate = rentalStartDate || defaultStartDate;
+    const userRentalEndDate = rentalEndDate || defaultEndDate;
+    const userFrom = from || defaultFrom;
+    const userTo = to || defaultTo;
+
+    const availableCars = [];
+
+    for (const car of cars) {
+      let isBooked = false;
+
+      const userStart = moment(`${userRentalStartDate} ${userFrom}`, 'YYYY-MM-DD hh:mm A');
+      const userEnd = moment(`${userRentalEndDate} ${userTo}`, 'YYYY-MM-DD hh:mm A');
+
+      // Find bookings overlapping rental period and active/confirmed
+      const bookings = await Booking.find({
+        carId: car._id,
+        status: { $in: ['confirmed', 'active'] },
+        rentalStartDate: { $lte: userRentalEndDate },
+        rentalEndDate: { $gte: userRentalStartDate },
+      });
+
+      for (const booking of bookings) {
+        const bookingStart = moment(`${booking.rentalStartDate} ${booking.from}`, 'YYYY-MM-DD hh:mm A');
+        const bookingEnd = moment(`${booking.rentalEndDate} ${booking.to}`, 'YYYY-MM-DD hh:mm A');
+
+        if (userStart.isBefore(bookingEnd) && userEnd.isAfter(bookingStart)) {
+          console.log(`Car ${car._id} is booked during requested time.`);
+          isBooked = true;
+          break;
+        }
+      }
+
+      if (!isBooked) {
+        availableCars.push(car);
+      }
+    }
+
+    console.log(`Total cars fetched: ${cars.length}, Available cars: ${availableCars.length}`);
+
+    return res.status(200).json({
+      message: 'Available cars fetched successfully',
+      cars: availableCars,
+    });
   } catch (error) {
-    console.error('Error finding nearby cars:', error);
+    console.error('Error finding available cars:', error);
     return res.status(500).json({
       message: 'Server error',
-      error: error.message
+      error: error.message,
     });
   }
 };
-
-
-
-
 
 
 export const getCarsNearUser = async (req, res) => {
@@ -396,7 +434,6 @@ export const getCarById = async (req, res) => {
   }
 };
 
-// Update a car by ID
 export const updateCar = async (req, res) => {
   try {
     const { carId } = req.params;
@@ -408,7 +445,10 @@ export const updateCar = async (req, res) => {
       year,
       pricePerHour,
       pricePerDay,
+      delayPerHour,
+      delayPerDay,
       extendedPrice,
+      vehicleNumber,
       type,
       description,
       location,
@@ -417,9 +457,17 @@ export const updateCar = async (req, res) => {
       seats,
       availability = [],
       status,
+      branchName,
+      branchLat,
+      branchLng,
     } = req.body;
 
-    // ✅ 1. Upload new car images if provided
+    // ✅ 1. Validate branch info
+    if (!branchName || !branchLat || !branchLng) {
+      return res.status(400).json({ message: 'Branch name, latitude, and longitude are required' });
+    }
+
+    // ✅ 2. Upload new car images if provided
     let carImageUrls = [];
     if (req.files && req.files.carImage) {
       const images = Array.isArray(req.files.carImage)
@@ -441,7 +489,7 @@ export const updateCar = async (req, res) => {
       }
     }
 
-    // ✅ 1.5 Upload new car documents if provided
+    // ✅ 2.5 Upload new car documents if provided
     let carDocUrls = [];
     if (req.files && req.files.carDocs) {
       const docs = Array.isArray(req.files.carDocs)
@@ -466,7 +514,7 @@ export const updateCar = async (req, res) => {
       }
     }
 
-    // ✅ 2. Parse availability
+    // ✅ 3. Parse availability (same logic as in addCar)
     let parsedAvailability = availability;
     if (typeof availability === 'string') {
       try {
@@ -477,18 +525,34 @@ export const updateCar = async (req, res) => {
     }
 
     if (!Array.isArray(parsedAvailability)) {
-      return res.status(400).json({ message: 'availability must be an array' });
+      return res.status(400).json({ message: 'Availability must be an array' });
     }
 
-    for (const entry of parsedAvailability) {
+    parsedAvailability = parsedAvailability.map(entry => {
       if (!entry.date || !Array.isArray(entry.timeSlots)) {
-        return res.status(400).json({
-          message: 'Invalid availability format. Each entry must have a date and an array of timeSlots.',
-        });
+        throw new Error('Each availability entry must have a valid "date" and "timeSlots"');
       }
-    }
 
-    // ✅ 3. Parse extended price
+      const d = new Date(entry.date);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const formattedDate = `${yyyy}/${mm}/${dd}`;
+
+      const timeFormat = /^\d{2}:\d{2}$/;
+      for (const t of entry.timeSlots) {
+        if (!timeFormat.test(t)) {
+          throw new Error(`Invalid time format: ${t}`);
+        }
+      }
+
+      return {
+        ...entry,
+        date: formattedDate,
+      };
+    });
+
+    // ✅ 4. Parse extended price (same logic as in addCar)
     let parsedExtendedPrice = extendedPrice;
     if (typeof extendedPrice === 'string') {
       try {
@@ -498,14 +562,17 @@ export const updateCar = async (req, res) => {
       }
     }
 
-    // ✅ 4. Prepare fields to update
+    // ✅ 5. Prepare fields to update
     const updatedFields = {
       carName,
       model,
       year,
       pricePerHour,
       pricePerDay,
+      delayPerHour,
+      delayPerDay,
       extendedPrice: parsedExtendedPrice,
+      vehicleNumber,
       description,
       location,
       carType,
@@ -514,8 +581,16 @@ export const updateCar = async (req, res) => {
       seats,
       availability: parsedAvailability,
       status: status || 'active',
+      branch: {
+        name: branchName,
+        location: {
+          type: 'Point',
+          coordinates: [parseFloat(branchLng), parseFloat(branchLat)],
+        },
+      },
     };
 
+    // Update images and documents only if new files are provided
     if (carImageUrls.length > 0) {
       updatedFields.carImage = carImageUrls;
     }
@@ -524,7 +599,7 @@ export const updateCar = async (req, res) => {
       updatedFields.carDocs = carDocUrls;
     }
 
-    // ✅ 5. Update DB
+    // ✅ 6. Update the car in the database
     const updatedCar = await Car.findByIdAndUpdate(
       carId,
       updatedFields,
@@ -540,7 +615,7 @@ export const updateCar = async (req, res) => {
       car: updatedCar,
     });
   } catch (err) {
-    console.error(err);
+    console.error('Error in updateCar:', err);
     return res.status(500).json({ message: 'Error updating car', error: err.message });
   }
 };

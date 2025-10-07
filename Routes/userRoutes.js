@@ -1,7 +1,7 @@
 import express from 'express';
 import { 
     registerUser,
-     loginUser, 
+     //loginUser, 
      getUser, 
      createProfile, 
      editProfileImage, 
@@ -18,13 +18,15 @@ import {
      payForBooking,
      getReferralCode,
      verifyOtp,
-     resendOTP,
+     //resendOTP,
      updateUserLocation,
      getNearestBranch,
      razorpayWebhook,
      deleteAccount,
      confirmDeleteAccount,
      deleteUser,
+     updateUserDocuments,
+     userLogin,
     } from '../Controller/UserController.js'; // Import UserController
 
 const router = express.Router();
@@ -36,8 +38,9 @@ const router = express.Router();
 router.post('/register', registerUser);
 
 // Login Route
-router.post('/login', loginUser);
-router.post("/resend-otp", resendOTP);
+//router.post('/login', loginUser);
+router.post('/loginuser', userLogin);
+//router.post("/resend-otp", resendOTP);
 router.post('/verify-otp', verifyOtp);
 // Get user details (GET)
 router.get('/get-user/:userId', getUser);  // Adding a middleware to verify JWT token
@@ -63,6 +66,7 @@ router.put('/extendbookings/:userId/:bookingId', extendBooking);
 router.post('/addamount/:userId', addToWallet)
 router.get('/getwallet/:userId', getWalletTransactions)
 router.post('/uploaddocuments/:userId', uploadUserDocuments)
+router.put('/updatedocuments/:userId', updateUserDocuments)
 router.post('/add-location', updateUserLocation)
 router.get('/nearestbranch/:userId', getNearestBranch)
 router.get('/documents/:userId', getUserDocuments)

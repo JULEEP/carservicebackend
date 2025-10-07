@@ -8,11 +8,10 @@ import Razorpay from 'razorpay';
 import Notification from '../Models/Notification.js';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
-
-
+import cron from "node-cron";
 import nodemailer from 'nodemailer';
-
-import twilio from "twilio";
+import moment from "moment"; // at top
+//import twilio from "twilio";
 
 
 
@@ -20,11 +19,11 @@ dotenv.config();
 
 
 // Twilio credentials
-const accountSid = 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
-const authToken = 'c623dd368248f84be06e643750fae2f0'; // 🔒 Replace with actual
-const twilioPhone = '+19123489710';
+// const accountSid = 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
+// const authToken = 'c623dd368248f84be06e643750fae2f0'; // 🔒 Replace with actual
+// const twilioPhone = '+19123489710';
 
-const client = twilio(accountSid, authToken);
+// const client = twilio(accountSid, authToken);
 
 // Generate 4-digit OTP
 const generateOTP = () => {
@@ -40,7 +39,7 @@ const generateReferralCode = () => {
 
 export const registerUser = async (req, res) => {
   try {
-    const { name, email, mobile, code } = req.body;
+    const { name, email, mobile, code, password } = req.body;
 
     // Check if user already exists
     const userExist = await User.findOne({ $or: [{ email }, { mobile }] });
@@ -51,29 +50,27 @@ export const registerUser = async (req, res) => {
     // Generate random referral code for the new user
     const referralCode = generateReferralCode();
 
-    // Create new user
+    // Create new user (saving password directly - NOT SECURE)
     const newUser = new User({
       name,
       email,
       mobile,
-      code: referralCode, // Save the generated referral code
+      password, // Plain password saved - NOT recommended for production
+      code: referralCode,
     });
 
     // If the user has entered a referral code, validate it and apply points
     if (code) {
       const referrer = await User.findOne({ code });
       if (referrer) {
-        // Reward the user and the referrer with points (or some other mechanism)
-        newUser.referredBy = referrer._id; // Link to the referrer
-        newUser.points = 50;  // New user gets 50 points
-        referrer.points = (referrer.points || 0) + 50;  // Referrer gets 50 points as well
+        newUser.referredBy = referrer._id;
+        newUser.points = 50;
+        referrer.points = (referrer.points || 0) + 50;
 
-        // Save both the new user and the referrer with updated points
         await referrer.save();
       }
     }
 
-    // Save the new user to the database
     await newUser.save();
 
     // Generate JWT token
@@ -100,111 +97,157 @@ export const registerUser = async (req, res) => {
 };
 
 
-export const loginUser = async (req, res) => {
-  const { mobile } = req.body;
+// export const loginUser = async (req, res) => {
+//   const { mobile } = req.body;
 
-  if (!mobile) {
-    return res.status(400).json({ error: "Mobile number is required" });
+//   if (!mobile) {
+//     return res.status(400).json({ error: "Mobile number is required" });
+//   }
+
+//   try {
+//     const user = await User.findOne({ mobile });
+
+//     if (!user) {
+//       return res.status(404).json({ error: "User with this mobile number does not exist" });
+//     }
+
+//     const isTestMobile = mobile === "1234567890";
+//     const otp = isTestMobile ? "1234" : generateOTP();
+//     const expiry = Date.now() + 30 * 1000; // 30 seconds
+
+//     user.otp = otp;
+//     user.otpExpires = expiry;
+//     await user.save();
+
+//     if (!isTestMobile) {
+//       try {
+//         await client.messages.create({
+//           body: `Varahi Self Drive Cars\nYour login OTP is ${otp}. This code is valid for 30 seconds.\nPlease do not share it with anyone.`,
+//           from: twilioPhone,
+//           to: `+91${mobile}`,
+//         });
+//       } catch (twilioErr) {
+//         console.error("❌ Twilio error:", twilioErr);
+//         return res.status(500).json({ error: "Failed to send OTP via SMS" });
+//       }
+//     } else {
+//       console.log(`📱 Test mobile used (${mobile}), static OTP ${otp} generated.`);
+//     }
+
+//     return res.status(200).json({
+//       message: "OTP sent successfully",
+//       mobile,
+//       name: user.name || null,
+//       email: user.email || null,
+//       profileImage: user.profileImage || null,
+//       otp, // 👉 Include OTP here for testing
+//     });
+
+//   } catch (error) {
+//     console.error("❌ OTP generation failed:", error);
+//     return res.status(500).json({ error: "Internal server error" });
+//   }
+// };
+
+
+
+export const userLogin = async (req, res) => {
+  const { mobile, password } = req.body;
+
+  // ✅ Check for required fields
+  if (!mobile || !password) {
+    return res.status(400).json({ message: "Mobile number and password are required" });
   }
 
   try {
+    // 🔍 Find user by mobile
     const user = await User.findOne({ mobile });
 
     if (!user) {
-      return res.status(404).json({ error: "User with this mobile number does not exist" });
+      return res.status(404).json({ message: "User with this mobile number does not exist" });
     }
 
-    const isTestMobile = mobile === "1234567890";
-    const otp = isTestMobile ? "1234" : generateOTP();
-    const expiry = Date.now() + 30 * 1000; // 30 seconds
-
-    user.otp = otp;
-    user.otpExpires = expiry;
-    await user.save();
-
-    if (!isTestMobile) {
-      try {
-        await client.messages.create({
-          body: `Varahi Self Drive Cars\nYour login OTP is ${otp}. This code is valid for 30 seconds.\nPlease do not share it with anyone.`,
-          from: twilioPhone,
-          to: `+91${mobile}`,
-        });
-      } catch (twilioErr) {
-        console.error("❌ Twilio error:", twilioErr);
-        return res.status(500).json({ error: "Failed to send OTP via SMS" });
-      }
-    } else {
-      console.log(`📱 Test mobile used (${mobile}), static OTP ${otp} generated.`);
+    // 🔐 Compare password (plain text — insecure for production)
+    if (user.password !== password) {
+      return res.status(401).json({ message: "Invalid password" });
     }
 
+    // 🔑 Generate JWT token
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET_KEY, {
+      expiresIn: "1h",
+    });
+
+    // ✅ Success response
     return res.status(200).json({
-      message: "OTP sent successfully",
-      mobile,
-      name: user.name || null,
-      email: user.email || null,
-      profileImage: user.profileImage || null,
-      otp, // 👉 Include OTP here for testing
+      message: "Login successful",
+      token,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        mobile: user.mobile,
+        profileImage: user.profileImage || null,
+        code: user.code || null, // ✅ Added here
+      },
     });
 
   } catch (error) {
-    console.error("❌ OTP generation failed:", error);
-    return res.status(500).json({ error: "Internal server error" });
+    console.error("❌ Login error:", error);
+    return res.status(500).json({ message: "Server error" });
   }
 };
 
 
 
 
+// // 📲 Resend OTP Controller
+// export const resendOTP = async (req, res) => {
+//   const { mobile } = req.body;
 
+//   if (!mobile) {
+//     return res.status(400).json({ error: "Mobile number is required" });
+//   }
 
-// 📲 Resend OTP Controller
-export const resendOTP = async (req, res) => {
-  const { mobile } = req.body;
+//   try {
+//     const user = await User.findOne({ mobile });
 
-  if (!mobile) {
-    return res.status(400).json({ error: "Mobile number is required" });
-  }
+//     if (!user) {
+//       return res.status(404).json({ error: "User with this mobile number does not exist" });
+//     }
 
-  try {
-    const user = await User.findOne({ mobile });
+//     // Optional cooldown logic (e.g., prevent resend before 15 seconds)
+//     if (user.otpExpires && Date.now() < user.otpExpires - 15000) {
+//       return res.status(429).json({ error: "Please wait a few seconds before requesting another OTP." });
+//     }
 
-    if (!user) {
-      return res.status(404).json({ error: "User with this mobile number does not exist" });
-    }
+//     const otp = generateOTP(); // Generate 6-digit OTP
+//     const expiry = Date.now() + 30 * 1000; // 30 seconds validity
 
-    // Optional cooldown logic (e.g., prevent resend before 15 seconds)
-    if (user.otpExpires && Date.now() < user.otpExpires - 15000) {
-      return res.status(429).json({ error: "Please wait a few seconds before requesting another OTP." });
-    }
+//     const message = `Hi ${user.name || "User"}, your new OTP is ${otp}. It is valid for 30 seconds.`;
 
-    const otp = generateOTP(); // Generate 6-digit OTP
-    const expiry = Date.now() + 30 * 1000; // 30 seconds validity
+//     // Send SMS via Twilio
+//     await client.messages.create({
+//       body: message,
+//       from: twilioPhone,
+//       to: `+91${mobile}`,
+//     });
 
-    const message = `Hi ${user.name || "User"}, your new OTP is ${otp}. It is valid for 30 seconds.`;
+//     // Update OTP and expiry
+//     user.otp = otp;
+//     user.otpExpires = expiry;
+//     await user.save();
 
-    // Send SMS via Twilio
-    await client.messages.create({
-      body: message,
-      from: twilioPhone,
-      to: `+91${mobile}`,
-    });
+//     return res.status(200).json({
+//       message: "OTP resent successfully",
+//       mobile,
+//       otp, // ⚠️ Only for testing – remove in production
+//     });
 
-    // Update OTP and expiry
-    user.otp = otp;
-    user.otpExpires = expiry;
-    await user.save();
-
-    return res.status(200).json({
-      message: "OTP resent successfully",
-      mobile,
-      otp, // ⚠️ Only for testing – remove in production
-    });
-
-  } catch (error) {
-    console.error("Resend OTP error:", error);
-    return res.status(500).json({ error: "Internal server error" });
-  }
-};
+//   } catch (error) {
+//     console.error("Resend OTP error:", error);
+//     return res.status(500).json({ error: "Internal server error" });
+//   }
+// };
 
 
 
@@ -422,11 +465,31 @@ export const getProfile = async (req, res) => {
 };
 
 
+//live keys 
+//key_id: process.env.RAZORPAY_KEY_ID || 'rzp_live_R7WEc7UNXkN075',
+//key_secret: process.env.RAZORPAY_KEY_SECRET || 'jUOpBXCu6P3L1QwVnmlvI8HI'
 
+
+// key_id: process.env.RAZORPAY_KEY_ID || 'rzp_test_hNwWuDNHuEICmT',
+//key_secret: process.env.RAZORPAY_KEY_SECRET || 'haiixCtWn3RTXzUWAwZJSQjg'
+
+// const razorpay = new Razorpay({
+//   key_id: process.env.RAZORPAY_KEY_ID || 'rzp_test_hNwWuDNHuEICmT',
+//   key_secret: process.env.RAZORPAY_KEY_SECRET || 'haiixCtWn3RTXzUWAwZJSQjg'
+// });
+
+
+// 🔑 Razorpay initialization with LIVE keys
 const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID || 'rzp_test_hNwWuDNHuEICmT',
-  key_secret: process.env.RAZORPAY_KEY_SECRET || 'haiixCtWn3RTXzUWAwZJSQjg'
+  key_id: process.env.RAZORPAY_KEY_ID || "rzp_live_R7WEc7UNXkN075",
+  key_secret: process.env.RAZORPAY_KEY_SECRET || "jUOpBXCu6P3L1QwVnmlvI8HI",
 });
+
+// 🔑 Twilio initialization
+// const accountSid = process.env.TWILIO_ACCOUNT_SID || 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
+// const authToken = process.env.TWILIO_AUTH_TOKEN || 'c623dd368248f84be06e643750fae2f0';
+// const twilioPhone = process.env.TWILIO_PHONE || '+19123489710';
+// const client = twilio(accountSid, authToken);
 
 export const createBooking = async (req, res) => {
   try {
@@ -439,41 +502,74 @@ export const createBooking = async (req, res) => {
       to,
       deposit,
       amount,
-      transactionId // Razorpay payment ID from frontend
+      transactionId,
     } = req.body;
 
     // 1️⃣ Validate car
     const car = await Car.findById(carId);
-    if (!car) return res.status(404).json({ message: 'Car not found' });
-    if (car.runningStatus === 'Booked') {
-      return res.status(409).json({ message: 'Car already booked' });
+    if (!car) return res.status(404).json({ message: "Car not found" });
+
+    // 2️⃣ Check overlapping bookings
+    const overlappingBooking = await Booking.findOne({
+      carId,
+      rentalStartDate: { $lte: rentalEndDate },
+      rentalEndDate: { $gte: rentalStartDate },
+      $or: [{ from: { $lt: to }, to: { $gt: from } }],
+      status: { $in: ["confirmed", "active"] },
+    });
+
+    if (overlappingBooking) {
+      return res.status(409).json({
+        success: false,
+        message: "Car already booked in this time slot",
+      });
     }
 
-    // 2️⃣ Fetch payment
-    let paymentInfo = await razorpay.payments.fetch(transactionId);
-    if (!paymentInfo) {
-      return res.status(404).json({ message: "Payment not found" });
-    }
+    let paymentStatus = "Pending";
 
-    // 3️⃣ If only authorized, capture manually
-    if (paymentInfo.status === "authorized") {
+    // 3️⃣ If online payment used, verify transactionId
+    if (transactionId) {
+      let paymentInfo;
+
       try {
-        await razorpay.payments.capture(transactionId, amount * 100, "INR");
-        paymentInfo = await razorpay.payments.fetch(transactionId); // refresh status
+        paymentInfo = await razorpay.payments.fetch(transactionId);
       } catch (err) {
-        console.error("❌ Payment capture failed:", err);
-        return res.status(500).json({ message: "Payment capture failed" });
+        return res.status(400).json({
+          success: false,
+          message: "Invalid Razorpay paymentId",
+          details: err.error || err,
+        });
       }
+
+      // 4️⃣ Capture payment if authorized
+      if (paymentInfo.status === "authorized") {
+        try {
+          await razorpay.payments.capture(
+            transactionId,
+            Math.round(amount * 100),
+            "INR"
+          );
+          paymentInfo = await razorpay.payments.fetch(transactionId);
+        } catch (err) {
+          return res.status(500).json({ message: "Payment capture failed" });
+        }
+      }
+
+      // 5️⃣ Check final payment status
+      if (paymentInfo.status !== "captured") {
+        return res.status(400).json({
+          success: false,
+          message: `Payment not captured. Status: ${paymentInfo.status}`,
+        });
+      }
+
+      paymentStatus = "Paid";
+    } else {
+      paymentStatus = "Cash on Delivery";
     }
 
-    // 4️⃣ Check final status
-    if (paymentInfo.status !== "captured") {
-      return res.status(400).json({ message: `Payment not captured. Status: ${paymentInfo.status}` });
-    }
-
-    // 5️⃣ Proceed with booking
+    // 6️⃣ Create booking
     const otp = Math.floor(1000 + Math.random() * 9000);
-
     const newBooking = new Booking({
       userId,
       carId,
@@ -481,52 +577,74 @@ export const createBooking = async (req, res) => {
       rentalEndDate,
       from,
       to,
-      deposit: deposit || '',
+      deposit,
       totalPrice: amount,
       amount,
       otp,
-      transactionId,
-      paymentStatus: 'Paid',
+      transactionId: transactionId || null,
+      paymentStatus,
       deliveryDate: rentalEndDate,
       deliveryTime: to,
-      status: 'confirmed'
+      status: "confirmed",
     });
 
     await newBooking.save();
 
-    // 6️⃣ Update car status
-    car.runningStatus = 'Booked';
-    car.bookingDetails = {
-      rentalStartDate,
-      rentalEndDate
-    };
+    // 7️⃣ Update car bookedStatus array
+    const formattedStartDate = moment(rentalStartDate).format("DD MMM YYYY");
+    const formattedEndDate = moment(rentalEndDate).format("DD MMM YYYY");
+
+    const bookingMessage = `📅 Booked from ${formattedStartDate} (${from}) to ${formattedEndDate} (${to})`;
+
+    if (!car.bookedStatus) car.bookedStatus = [];
+    car.bookedStatus.push(bookingMessage);
     await car.save();
 
-    // 7️⃣ Link booking to user
+    // 8️⃣ Link booking to user
     const user = await User.findById(userId);
-    if (!user) return res.status(404).json({ message: 'User not found' });
-
+    if (!user) return res.status(404).json({ message: "User not found" });
     user.myBookings.push(newBooking._id);
     await user.save();
 
+    // 9️⃣ Send SMS via Twilio (Commented out)
+    /*
+    if (user.mobile) {
+      try {
+        const smsBody =
+          `📢 Booking Confirmed!\n\n` +
+          `Car: ${car.title || car.model}\n` +
+          `From: ${rentalStartDate} ${from}\n` +
+          `To: ${rentalEndDate} ${to}\n` +
+          `Amount: ₹${amount}\n` +
+          `Payment: ${paymentStatus}\n\n` +
+          `✅ Your booking is confirmed.\n` +
+          `Thank you for choosing us!\n\n` +
+          `- Team Varahi Self Drive Cars`;
 
-    // 🔔 Store short notification in DB
+        const smsResponse = await client.messages.create({
+          body: smsBody,
+          from: twilioPhone,
+          to: user.mobile.startsWith("+") ? user.mobile : `+91${user.mobile}`,
+        });
+
+        console.log("📩 SMS sent successfully:", smsResponse.sid);
+      } catch (smsError) {
+        console.error("❌ SMS sending failed:", smsError.message || smsError);
+      }
+    }
+    */
+
+    // 🔟 Create notification
     const message = `🚗 ${car.title || car.model} booked by ${user.name} at ${new Date().toLocaleString()}`;
-    const notification = new Notification({
-      message,
-      type: "booking"
-    });
-
-    await notification.save();
-
+    await new Notification({ message, type: "booking" }).save();
 
     return res.status(201).json({
+      success: true,
       message: "Booking confirmed",
-      booking: newBooking
+      booking: newBooking,
     });
-
   } catch (err) {
-    console.error("❌ Error in createBooking:", err);
+    console.error("Error in createBooking:", err);
     return res.status(500).json({ message: "Something went wrong" });
   }
 };
@@ -1015,6 +1133,73 @@ export const uploadUserDocuments = async (req, res) => {
 
 
 
+export const updateUserDocuments = async (req, res) => {
+  try {
+    const userId = req.params.userId;
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    const hasAadhar = req.files?.aadharCard;
+    const hasLicense = req.files?.drivingLicense;
+
+    if (!hasAadhar && !hasLicense) {
+      return res.status(400).json({
+        message: 'Please upload at least Aadhar card or Driving License.',
+      });
+    }
+
+    const updatedDocs = {};
+
+    // Replace Aadhar if uploaded
+    if (hasAadhar) {
+      const result = await cloudinary.uploader.upload(
+        req.files.aadharCard.tempFilePath,
+        { folder: 'user_documents/aadhar', overwrite: true }
+      );
+      updatedDocs['documents.aadharCard'] = {
+        url: result.secure_url,
+        uploadedAt: new Date(),
+        status: 'pending', // reset status
+      };
+    }
+
+    // Replace License if uploaded
+    if (hasLicense) {
+      const result = await cloudinary.uploader.upload(
+        req.files.drivingLicense.tempFilePath,
+        { folder: 'user_documents/license', overwrite: true }
+      );
+      updatedDocs['documents.drivingLicense'] = {
+        url: result.secure_url,
+        uploadedAt: new Date(),
+        status: 'pending', // reset status
+      };
+    }
+
+    // Update the document fields in DB
+    await User.updateOne({ _id: userId }, { $set: updatedDocs });
+
+    const updatedUser = await User.findById(userId);
+
+    return res.status(200).json({
+      message: 'Documents updated successfully',
+      documents: updatedUser.documents,
+    });
+  } catch (error) {
+    console.error('Update Error:', error);
+    return res.status(500).json({
+      message: 'Error updating documents',
+      error: error.message,
+    });
+  }
+};
+
+
+
+
 
 export const getUserDocuments = async (req, res) => {
   try {
@@ -1219,7 +1404,7 @@ const transporter = nodemailer.createTransport({
   service: 'gmail',
   auth: {
     user: 'pms226803@gmail.com', // Your email address
-    pass: 'nras bifq xsxz urrm', // Use your app password here
+    pass: 'nrasbifqxsxzurrm', // Use your app password here
   },
   tls: {
     rejectUnauthorized: false, // Allow insecure connections (for debugging)
@@ -1364,7 +1549,58 @@ export const deleteUser = async (req, res) => {
 
 
 
+cron.schedule("*/5 * * * *", async () => {
+  const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
 
+  try {
+    const expiredBookings = await Booking.find({
+      status: "confirmed",
+      createdAt: { $lte: twoHoursAgo }
+    });
+
+    for (const booking of expiredBookings) {
+      booking.status = "cancelled";
+      await booking.save();
+
+      // Remove booking message from car.bookedStatus
+      const car = await Car.findById(booking.carId);
+      if (car) {
+        const formattedStartDate = moment(booking.rentalStartDate).format("DD MMM YYYY");
+        const formattedEndDate = moment(booking.rentalEndDate).format("DD MMM YYYY");
+        const bookingMessage = `📅 Booked from ${formattedStartDate} (${booking.from}) to ${formattedEndDate} (${booking.to})`;
+
+        car.bookedStatus = car.bookedStatus.filter(msg => msg !== bookingMessage);
+        await car.save();
+      }
+
+      // Send SMS to user (Commented out)
+      /*
+      const user = await User.findById(booking.userId);
+      if (user && user.mobile) {
+        const smsBody =
+          `🚫 Your booking for car ${car?.title || car?.model || ''} ` +
+          `from ${moment(booking.rentalStartDate).format("DD MMM YYYY")} ${booking.from} to ${moment(booking.rentalEndDate).format("DD MMM YYYY")} ${booking.to} ` +
+          `has been cancelled due to inactivity.\n\n` +
+          `Please contact support if you have any questions.\n\n` +
+          `- Team Varahi Self Drive Cars`;
+
+        try {
+          await client.messages.create({
+            body: smsBody,
+            from: twilioPhone,
+            to: user.mobile.startsWith('+') ? user.mobile : `+91${user.mobile}`,
+          });
+          console.log(`📩 Cancellation SMS sent to ${user.mobile} for booking ${booking._id}`);
+        } catch (smsError) {
+          console.error(`❌ Failed to send SMS to ${user.mobile}`, smsError);
+        }
+      }
+      */
+    }
+  } catch (err) {
+    console.error("Error in booking auto-cancel cron job:", err);
+  }
+});
 
 
 

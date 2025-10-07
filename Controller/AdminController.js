@@ -5,20 +5,20 @@ import dotenv from 'dotenv';
 import User from "../Models/User.js";
 import Staff from '../Models/Staff.js'
 import Booking from "../Models/Booking.js";
-import twilio from 'twilio';
+//import twilio from 'twilio';
 import Notification from "../Models/Notification.js";
-
+import moment from "moment";
 
 
 dotenv.config();
 
 
 // Twilio credentials (store in .env ideally)
-const accountSid = 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
-const authToken = '724cbf82d7e3c8a0462efb98ba713d4a';
-const twilioPhone = '+19123489710';
+// const accountSid = 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
+// const authToken = '724cbf82d7e3c8a0462efb98ba713d4a';
+// const twilioPhone = '+19123489710';
 
-const client = twilio(accountSid, authToken);
+// const client = twilio(accountSid, authToken);
 
 // 🔢 Generate 4-digit OTP
 const generateOTP = () => {
@@ -336,14 +336,13 @@ export const deleteStaff = async (req, res) => {
 
 
 
-// Update booking status controller for Admin (no status validation)
 export const updateBookingStatus = async (req, res) => {
   try {
     const bookingId = req.params.bookingId; // booking ID from URL
     const { status } = req.body; // new status from request body
 
-    // Find the booking by ID
-    const booking = await Booking.findById(bookingId);
+    // Find the booking by ID with car populated (needed to update car.bookedStatus)
+    const booking = await Booking.findById(bookingId).populate('carId');
     if (!booking) {
       return res.status(404).json({ message: 'Booking not found!' });
     }
@@ -351,8 +350,26 @@ export const updateBookingStatus = async (req, res) => {
     // Update the status
     booking.status = status;
 
-    // Save the updated booking
+    // Save the updated booking first
     await booking.save();
+
+    // Agar status 'completed' hua hai, toh bookedStatus array se message remove kar do
+    if (status.toLowerCase() === 'completed') {
+      const car = booking.carId;
+
+      if (car) {
+        // Format the message the same way as in createBooking
+        const formattedStartDate = moment(booking.rentalStartDate).format("DD MMM YYYY");
+        const formattedEndDate = moment(booking.rentalEndDate).format("DD MMM YYYY");
+
+        const messageToRemove = `📅 Booked from ${formattedStartDate} (${booking.from}) to ${formattedEndDate} (${booking.to})`;
+
+        if (Array.isArray(car.bookedStatus)) {
+          car.bookedStatus = car.bookedStatus.filter(msg => msg !== messageToRemove);
+          await car.save();
+        }
+      }
+    }
 
     return res.status(200).json({
       message: 'Booking status updated successfully!',
@@ -363,8 +380,6 @@ export const updateBookingStatus = async (req, res) => {
     return res.status(500).json({ message: 'Server error' });
   }
 };
-
-
 
 export const updateBookingPaymentStatus = async (req, res) => {
   try {

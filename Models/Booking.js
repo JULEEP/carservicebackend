@@ -95,7 +95,7 @@ extensions: [
 
   paymentStatus: {
     type: String,
-    enum: ['pending', 'Paid', 'unpaid'],
+    enum: ['pending', 'Paid', 'unpaid', 'Cash on Delivery'],
     default: 'pending',
   },
   delayedPaymentProof: {
