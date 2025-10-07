@@ -1408,10 +1408,7 @@ const transporter = nodemailer.createTransport({
   },
   tls: {
     rejectUnauthorized: false, // Allow insecure connections (for debugging)
-  },
-  connectionTimeout: 100000, // Increase connection timeout to 10 seconds
-  greetingTimeout: 100000,    // Increase greeting timeout to 10 seconds
-  socketTimeout: 100000,      // Increase socket timeout to 10 seconds
+  }
 });
 
 export const deleteAccount = async (req, res) => {
@@ -1466,7 +1463,6 @@ export const deleteAccount = async (req, res) => {
     return res.status(500).json({ message: 'Something went wrong' });
   }
 };
-
 
 export const confirmDeleteAccount = async (req, res) => {
   const { token } = req.params;
