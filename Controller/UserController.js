@@ -11,19 +11,19 @@ import crypto from 'crypto';
 import cron from "node-cron";
 import nodemailer from 'nodemailer';
 import moment from "moment"; // at top
-//import twilio from "twilio";
+import twilio from "twilio";
 
 
 
 dotenv.config();
 
 
-// Twilio credentials
-// const accountSid = 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
-// const authToken = 'c623dd368248f84be06e643750fae2f0'; // 🔒 Replace with actual
-// const twilioPhone = '+19123489710';
+///Twilio credentials
+const accountSid = 'AC6dbc0f86b6481658d4b4bc471d1dfb32';
+const authToken = 'c623dd368248f84be06e643750fae2f0'; // 🔒 Replace with actual
+const twilioPhone = '+19123489710';
 
-// const client = twilio(accountSid, authToken);
+const client = twilio(accountSid, authToken);
 
 // Generate 4-digit OTP
 const generateOTP = () => {
@@ -501,8 +501,13 @@ export const createBooking = async (req, res) => {
       from,
       to,
       deposit,
+      depositAmount,
       amount,
+      advancePayment,
+      completePayment: bodyCompletePayment,
       transactionId,
+      isCarWash = false,
+      carWashAmount = 0,
     } = req.body;
 
     // 1️⃣ Validate car
@@ -525,51 +530,76 @@ export const createBooking = async (req, res) => {
       });
     }
 
+    // 3️⃣ Calculate payment info
+   // 3️⃣ Calculate payment info - FINAL FIXED VERSION
+let remainingAmount = 0;
+let completePayment = bodyCompletePayment;
+
+if (bodyCompletePayment === true) {
+  // Client explicitly wants complete payment
+  remainingAmount = 0;
+} else {
+  // Calculate normally
+  remainingAmount = Math.max((amount || 0) - (advancePayment || 0), 0);
+  completePayment = remainingAmount === 0;
+}
+
+// Ensure consistency
+if (completePayment) {
+  remainingAmount = 0;
+}
+    // 4️⃣ Payment verification via Razorpay
     let paymentStatus = "Pending";
+    let razorpayPaymentInfo = null;
 
-    // 3️⃣ If online payment used, verify transactionId
     if (transactionId) {
-      let paymentInfo;
-
       try {
-        paymentInfo = await razorpay.payments.fetch(transactionId);
-      } catch (err) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid Razorpay paymentId",
-          details: err.error || err,
-        });
-      }
+        let payment = await razorpay.payments.fetch(transactionId);
+        razorpayPaymentInfo = payment;
 
-      // 4️⃣ Capture payment if authorized
-      if (paymentInfo.status === "authorized") {
-        try {
-          await razorpay.payments.capture(
-            transactionId,
-            Math.round(amount * 100),
-            "INR"
-          );
-          paymentInfo = await razorpay.payments.fetch(transactionId);
-        } catch (err) {
-          return res.status(500).json({ message: "Payment capture failed" });
+        // Auto-capture if authorized
+        if (payment.status === "authorized" && !payment.captured) {
+          payment = await razorpay.payments.capture(payment.id, payment.amount);
+          razorpayPaymentInfo = payment; // Update info
         }
-      }
 
-      // 5️⃣ Check final payment status
-      if (paymentInfo.status !== "captured") {
+        // Determine payment status
+        if (payment && payment.status === "captured") {
+          if (advancePayment && advancePayment < amount) {
+            paymentStatus = "Partial";
+          } else {
+            paymentStatus = "Paid";
+          }
+        } else {
+          return res.status(400).json({
+            success: false,
+            message: `Payment not captured yet (status: ${payment?.status || "unknown"})`,
+            payment: payment,
+          });
+        }
+      } catch (err) {
+        console.error("❌ Razorpay verification failed:", err);
         return res.status(400).json({
           success: false,
-          message: `Payment not captured. Status: ${paymentInfo.status}`,
+          message: "Invalid transaction ID or Razorpay error",
+          error: err.message,
         });
       }
-
-      paymentStatus = "Paid";
-    } else {
+    } else if (advancePayment > 0 && remainingAmount > 0) {
+      paymentStatus = "Partial";
+    } else if (completePayment) {
       paymentStatus = "Cash on Delivery";
     }
 
-    // 6️⃣ Create booking
-    const otp = Math.floor(1000 + Math.random() * 9000);
+    // 5️⃣ OTP Logic for COD only
+    // 5️⃣ OTP Logic for COD only
+    let otp = null;
+    if ((advancePayment || 0) === 0 && completePayment === true) {
+      otp = Math.floor(1000 + Math.random() * 9000); // integer OTP
+    }
+
+
+    // 6️⃣ Create booking entry
     const newBooking = new Booking({
       userId,
       carId,
@@ -578,22 +608,27 @@ export const createBooking = async (req, res) => {
       from,
       to,
       deposit,
-      totalPrice: amount,
-      amount,
-      otp,
-      transactionId: transactionId || null,
+      depositAmount: depositAmount || 0,
+      amount: amount || 0,
+      advancePayment: advancePayment || 0,
+      remainingAmount,
+      totalRemainingPayment: remainingAmount,
+      completePayment,
       paymentStatus,
+      isCarWash,
+      carWashAmount,
       deliveryDate: rentalEndDate,
       deliveryTime: to,
       status: "confirmed",
+      transactionId: transactionId || null,
+      ...(otp && { otp }),
     });
 
     await newBooking.save();
 
-    // 7️⃣ Update car bookedStatus array
+    // 7️⃣ Update car status
     const formattedStartDate = moment(rentalStartDate).format("DD MMM YYYY");
     const formattedEndDate = moment(rentalEndDate).format("DD MMM YYYY");
-
     const bookingMessage = `📅 Booked from ${formattedStartDate} (${from}) to ${formattedEndDate} (${to})`;
 
     if (!car.bookedStatus) car.bookedStatus = [];
@@ -603,51 +638,143 @@ export const createBooking = async (req, res) => {
     // 8️⃣ Link booking to user
     const user = await User.findById(userId);
     if (!user) return res.status(404).json({ message: "User not found" });
+
     user.myBookings.push(newBooking._id);
     await user.save();
 
-    // 9️⃣ Send SMS via Twilio (Commented out)
-    /*
-    if (user.mobile) {
-      try {
-        const smsBody =
-          `📢 Booking Confirmed!\n\n` +
-          `Car: ${car.title || car.model}\n` +
-          `From: ${rentalStartDate} ${from}\n` +
-          `To: ${rentalEndDate} ${to}\n` +
-          `Amount: ₹${amount}\n` +
-          `Payment: ${paymentStatus}\n\n` +
-          `✅ Your booking is confirmed.\n` +
-          `Thank you for choosing us!\n\n` +
-          `- Team Varahi Self Drive Cars`;
-
-        const smsResponse = await client.messages.create({
-          body: smsBody,
-          from: twilioPhone,
-          to: user.mobile.startsWith("+") ? user.mobile : `+91${user.mobile}`,
-        });
-
-        console.log("📩 SMS sent successfully:", smsResponse.sid);
-      } catch (smsError) {
-        console.error("❌ SMS sending failed:", smsError.message || smsError);
-      }
-    }
-    */
-
-    // 🔟 Create notification
+    // 9️⃣ Notification
     const message = `🚗 ${car.title || car.model} booked by ${user.name} at ${new Date().toLocaleString()}`;
     await new Notification({ message, type: "booking" }).save();
 
+    // 🔟 Send response
     return res.status(201).json({
       success: true,
-      message: "Booking confirmed",
-      booking: newBooking,
+      message: "Booking confirmed ✅",
+      booking: {
+        ...newBooking._doc,
+        paymentStatus,
+        transactionId,
+        ...(otp && { otp }),
+      },
+      razorpayPaymentInfo,
     });
   } catch (err) {
-    console.error("Error in createBooking:", err);
+    console.error("❌ Error in createBooking:", err);
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong",
+      error: err.message,
+    });
+  }
+};
+
+export const completeBookingPayment = async (req, res) => {
+  try {
+    const { userId, bookingId } = req.params;
+    const { transactionId, totalRemainingPayment } = req.body;
+
+    // 1️⃣ Validate inputs
+    if (!transactionId || totalRemainingPayment === undefined) {
+      return res.status(400).json({
+        success: false,
+        message: "transactionId and totalRemainingPayment are required",
+      });
+    }
+
+    // 2️⃣ Find booking & user
+    const booking = await Booking.findById(bookingId);
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+
+    const user = await User.findById(userId);
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    // 3️⃣ Check if already complete
+    if (booking.completePayment) {
+      return res.status(400).json({
+        success: false,
+        message: "Payment already completed for this booking",
+      });
+    }
+
+    // 3️⃣.1️⃣ Check if totalRemainingPayment matches
+    if (totalRemainingPayment !== booking.totalRemainingPayment) {
+      return res.status(400).json({
+        success: false,
+        message: `Total remaining payment mismatch. Expected ₹${booking.totalRemainingPayment}`,
+      });
+    }
+
+    // 4️⃣ Verify Razorpay transaction
+    let paymentInfo;
+    try {
+      paymentInfo = await razorpay.payments.fetch(transactionId);
+    } catch (err) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid Razorpay paymentId",
+        details: err.error || err,
+      });
+    }
+
+    // 5️⃣ Capture payment if authorized
+    if (paymentInfo.status === "authorized") {
+      try {
+        await razorpay.payments.capture(
+          transactionId,
+          Math.round(totalRemainingPayment * 100),
+          "INR"
+        );
+        paymentInfo = await razorpay.payments.fetch(transactionId);
+      } catch (err) {
+        return res.status(500).json({ message: "Payment capture failed" });
+      }
+    }
+
+    // 6️⃣ Ensure payment captured
+    if (paymentInfo.status !== "captured") {
+      return res.status(400).json({
+        success: false,
+        message: `Payment not captured. Status: ${paymentInfo.status}`,
+      });
+    }
+
+    // 7️⃣ Generate OTP for this booking (after full payment)
+    const otp = Math.floor(1000 + Math.random() * 9000);
+
+    // 8️⃣ Update booking info (final settlement)
+    booking.paymentStatus = "Paid";
+    booking.completePayment = true;
+    booking.remainingAmount = 0;       // ✅ Clear remaining amount
+    booking.totalRemainingPayment = 0; // ✅ Reset remaining payment
+    booking.transactionId = transactionId;
+    booking.otp = otp;
+
+    await booking.save();
+
+    // 9️⃣ Notification
+    const message = `💰 Final payment of ₹${totalRemainingPayment} completed for booking ${booking._id} by ${user.name}. OTP: ${otp}`;
+    await new Notification({
+      message,
+      type: "payment",
+    }).save();
+
+    // ✅ 10️⃣ Response
+    return res.status(200).json({
+      success: true,
+      message: `Payment of ₹${totalRemainingPayment} completed successfully. OTP generated.`,
+      booking: {
+        ...booking._doc,
+        totalPaidNow: totalRemainingPayment,
+        otp,
+      },
+    });
+  } catch (err) {
+    console.error("Error in completeBookingPayment:", err);
     return res.status(500).json({ message: "Something went wrong" });
   }
 };
+
+
 
 
 export const payForBooking = async (req, res) => {
@@ -723,9 +850,12 @@ export const getUserBookings = async (req, res) => {
     }
 
     // Find bookings with optional status filtering
-    const bookings = await Booking.find(query)
+    let bookings = await Booking.find(query)
       .populate('carId') // Car details populated
       .sort({ createdAt: -1 }); // Optional: latest bookings first
+
+    // Filter out bookings where carId no longer exists
+    bookings = bookings.filter(booking => booking.carId !== null);
 
     return res.status(200).json({
       message: 'Bookings fetched successfully',
@@ -736,6 +866,7 @@ export const getUserBookings = async (req, res) => {
     return res.status(500).json({ message: 'Error fetching bookings', error: error.message });
   }
 };
+
 
 
 
@@ -772,7 +903,7 @@ export const getBookingSummary = async (req, res) => {
         carId: booking.carId._id,
         rentalStartDate: formattedStart,
         rentalEndDate: formattedEnd,
-        totalPrice: booking.totalPrice,
+        totalPrice: booking.amount,
         amount: booking.amount,
         status: booking.status,
         paymentStatus: booking.paymentStatus,
@@ -1553,52 +1684,39 @@ export const deleteUser = async (req, res) => {
 
 
 cron.schedule("*/5 * * * *", async () => {
-  const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
-
   try {
-    const expiredBookings = await Booking.find({
-      status: "confirmed",
-      createdAt: { $lte: twoHoursAgo }
-    });
+    const now = new Date();
 
-    for (const booking of expiredBookings) {
-      booking.status = "cancelled";
-      await booking.save();
+    // Get all confirmed bookings
+    const confirmedBookings = await Booking.find({ status: "confirmed" });
 
-      // Remove booking message from car.bookedStatus
-      const car = await Car.findById(booking.carId);
-      if (car) {
-        const formattedStartDate = moment(booking.rentalStartDate).format("DD MMM YYYY");
-        const formattedEndDate = moment(booking.rentalEndDate).format("DD MMM YYYY");
-        const bookingMessage = `📅 Booked from ${formattedStartDate} (${booking.from}) to ${formattedEndDate} (${booking.to})`;
+    for (const booking of confirmedBookings) {
+      if (!booking.deliveryDate || !booking.deliveryTime) continue; // Safety check
 
-        car.bookedStatus = car.bookedStatus.filter(msg => msg !== bookingMessage);
-        await car.save();
-      }
+      // Combine deliveryDate and deliveryTime to get actual delivery datetime
+      const deliveryDateTime = moment(`${booking.deliveryDate} ${booking.deliveryTime}`, "YYYY-MM-DD h:mm A").toDate();
 
-      // Send SMS to user (Commented out)
-      /*
-      const user = await User.findById(booking.userId);
-      if (user && user.mobile) {
-        const smsBody =
-          `🚫 Your booking for car ${car?.title || car?.model || ''} ` +
-          `from ${moment(booking.rentalStartDate).format("DD MMM YYYY")} ${booking.from} to ${moment(booking.rentalEndDate).format("DD MMM YYYY")} ${booking.to} ` +
-          `has been cancelled due to inactivity.\n\n` +
-          `Please contact support if you have any questions.\n\n` +
-          `- Team Varahi Self Drive Cars`;
+      // Calculate 2 hours after delivery
+      const twoHoursAfterDelivery = new Date(deliveryDateTime.getTime() + 2 * 60 * 60 * 1000);
 
-        try {
-          await client.messages.create({
-            body: smsBody,
-            from: twilioPhone,
-            to: user.mobile.startsWith('+') ? user.mobile : `+91${user.mobile}`,
-          });
-          console.log(`📩 Cancellation SMS sent to ${user.mobile} for booking ${booking._id}`);
-        } catch (smsError) {
-          console.error(`❌ Failed to send SMS to ${user.mobile}`, smsError);
+      // Cancel only if 2 hours passed since delivery datetime and status still confirmed
+      if (now >= twoHoursAfterDelivery) {
+        booking.status = "cancelled";
+        await booking.save();
+
+        // Remove booking message from car.bookedStatus
+        const car = await Car.findById(booking.carId);
+        if (car) {
+          const formattedStartDate = moment(booking.rentalStartDate).format("DD MMM YYYY");
+          const formattedEndDate = moment(booking.rentalEndDate).format("DD MMM YYYY");
+          const bookingMessage = `📅 Booked from ${formattedStartDate} (${booking.from}) to ${formattedEndDate} (${booking.to})`;
+
+          car.bookedStatus = car.bookedStatus.filter(msg => msg !== bookingMessage);
+          await car.save();
         }
+
+        console.log(`Booking ${booking._id} cancelled due to inactivity after delivery window.`);
       }
-      */
     }
   } catch (err) {
     console.error("Error in booking auto-cancel cron job:", err);
@@ -1607,6 +1725,206 @@ cron.schedule("*/5 * * * *", async () => {
 
 
 
+export const forgotPassword = async (req, res) => {
+  const { mobile } = req.body;
+
+  if (!mobile) {
+    return res.status(400).json({ error: "Mobile number is required" });
+  }
+
+  try {
+    // Check if user exists
+    const user = await User.findOne({ mobile });
+
+    if (!user) {
+      return res.status(404).json({ error: "User with this mobile number does not exist" });
+    }
+
+    // Generate OTP
+    const otp = generateOTP();
+    const expiry = Date.now() + 30 * 60 * 1000; // OTP expiry time (30 minutes)
+
+    // Set OTP and expiry in the user object
+    user.forgotOTP = otp;
+    user.forgotOtpExpires = expiry;
+
+    // Save OTP and expiry in the database
+    try {
+      const updatedUser = await user.save();
+      console.log(`User OTP and expiry saved: ${updatedUser}`);
+    } catch (saveErr) {
+      console.error("❌ Error saving OTP to the database:", saveErr);
+      return res.status(500).json({ error: "Failed to save OTP to the database" });
+    }
+
+    // Send OTP via Twilio SMS
+    try {
+      const message = await client.messages.create({
+        body: `Your OTP for resetting the password is ${otp}. It is valid for 30 minutes.`,
+        from: twilioPhone,
+        to: `+91${mobile}`, // Ensure the number is in international format
+      });
+
+      console.log(`OTP sent successfully to +91${mobile}. Message SID: ${message.sid}`);
+    } catch (twilioErr) {
+      console.error("❌ Twilio error:", twilioErr);
+      return res.status(500).json({ error: `Failed to send OTP via SMS: ${twilioErr.message}` });
+    }
+
+    // Return OTP in the response for testing (remove in production)
+    return res.status(200).json({
+      message: "OTP sent successfully",
+      mobile,
+      otp,  // Include OTP in the response (only for testing)
+    });
+
+  } catch (error) {
+    console.error("❌ Forgot Password error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+// Verify Forgot Password Controller
+export const verifyForgotPassword = async (req, res) => {
+  const { mobile, otp } = req.body;
+
+  if (!mobile || !otp) {
+    return res.status(400).json({ error: "Mobile number and OTP are required" });
+  }
+
+  try {
+    const user = await User.findOne({ mobile });
+
+    if (!user) {
+      return res.status(404).json({ error: "User with this mobile number does not exist" });
+    }
+
+    // Check if OTP matches and is not expired
+    if (user.forgotOTP !== otp) {
+      return res.status(400).json({ error: "Invalid OTP" });
+    }
+
+    if (Date.now() > user.forgotOtpExpires) {
+      return res.status(400).json({ error: "OTP has expired" });
+    }
+
+    // OTP is valid, set isForgotPasswordVerified to true
+    user.isForgotPasswordVerified = true;
+    await user.save();
+
+    return res.status(200).json({ message: "OTP verified successfully", mobile });
+
+  } catch (error) {
+    console.error("❌ Verify Forgot Password error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
 
 
 
+
+// Set New Password Controller (Using Mobile instead of userId)
+export const setNewPassword = async (req, res) => {
+  const { mobile, newPassword, confirmPassword } = req.body;
+
+  // Validate required fields
+  if (!mobile || !newPassword || !confirmPassword) {
+    return res.status(400).json({ error: "Mobile number, new password, and confirm password are required" });
+  }
+
+  // Check if passwords match
+  if (newPassword !== confirmPassword) {
+    return res.status(400).json({ error: "Passwords do not match" });
+  }
+
+  try {
+    // Find user by mobile number
+    const user = await User.findOne({ mobile });
+
+    if (!user) {
+      return res.status(404).json({ error: "User not found with this mobile number" });
+    }
+
+    // Check if forgot password OTP was verified before allowing password change
+    if (!user.isForgotPasswordVerified) {
+      return res.status(400).json({ error: "Forgot password verification is required first" });
+    }
+
+    // 🔒 Hash the new password before saving (recommended)
+    // You can uncomment if bcrypt is installed
+    // import bcrypt from 'bcryptjs';
+    // const hashedPassword = await bcrypt.hash(newPassword, 10);
+    // user.password = hashedPassword;
+
+    user.password = newPassword; // plain text (not secure — only for testing)
+    user.isForgotPasswordVerified = false; // Reset flag after successful password change
+
+    await user.save();
+
+    console.log(`✅ Password updated successfully for mobile: ${mobile}`);
+
+    return res.status(200).json({
+      message: "Password updated successfully",
+      mobile,
+    });
+
+  } catch (error) {
+    console.error("❌ Set New Password error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+
+// Resend OTP Controller
+export const resendOtp = async (req, res) => {
+  const { mobile } = req.body;  // Mobile number from the request body
+
+  if (!mobile) {
+    return res.status(400).json({ error: "Mobile number is required" });
+  }
+
+  try {
+    // Find user by mobile number
+    const user = await User.findOne({ mobile });
+
+    if (!user) {
+      return res.status(404).json({ error: "User with this mobile number does not exist" });
+    }
+
+    // Generate new OTP
+    const otp = generateOTP();
+    const expiry = Date.now() + 30 * 60 * 1000; // OTP expiry time (30 minutes)
+
+    // Update user with new OTP and expiry
+    user.forgotOTP = otp;
+    user.forgotOtpExpires = expiry;
+
+    // Save updated user
+    await user.save();
+
+    // Send OTP via Twilio SMS
+    try {
+      const message = await client.messages.create({
+        body: `Your OTP for resetting the password is ${otp}. It is valid for 30 minutes.`,
+        from: twilioPhone,
+        to: `+91${mobile}`, // Ensure the number is in international format
+      });
+
+      console.log(`New OTP sent successfully to +91${mobile}. Message SID: ${message.sid}`);
+    } catch (twilioErr) {
+      console.error("❌ Twilio error:", twilioErr);
+      return res.status(500).json({ error: `Failed to send OTP via SMS: ${twilioErr.message}` });
+    }
+
+    // Return success message
+    return res.status(200).json({
+      message: "OTP sent successfully",
+      mobile,
+      otp,  // Include OTP in response (only for testing, remove in production)
+    });
+
+  } catch (error) {
+    console.error("❌ Resend OTP error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};

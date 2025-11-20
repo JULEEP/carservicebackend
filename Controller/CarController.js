@@ -265,7 +265,9 @@ export const AllCars = async (req, res) => {
       rentalStartDate,
       rentalEndDate,
       from,
-      to
+      to,
+      lat,
+      lng
     } = req.query;
 
     const baseFilter = { status: 'active' };
@@ -274,41 +276,30 @@ export const AllCars = async (req, res) => {
     if (seats) baseFilter.seats = parseInt(seats);
 
     let cars = [];
+    let isGuest = false;
+    let coordinates = null;
 
-    if (!userId) {
-      // No userId, just fetch cars with baseFilter limit 20
-      cars = await Car.find(baseFilter).limit(20);
-    } else {
-      // Try to get user and their location
+    // 🌍 Determine coordinates: from user or lat/lng
+    if (userId) {
       const user = await User.findById(userId);
-
-      if (!user || !user.location?.coordinates) {
-        // No user or no coordinates, fallback to base filter
-        cars = await Car.find(baseFilter).limit(20);
-      } else {
-        // User has location, use geo query
-        const geoFilter = {
-          ...baseFilter,
-          'branch.location': {
-            $near: {
-              $geometry: { type: 'Point', coordinates: user.location.coordinates },
-              $minDistance: 0,
-              $maxDistance: 50000,
-            },
-          },
-        };
-
-        cars = await Car.find(geoFilter);
-
-        // Fallback: if no cars found near user, fetch without geo filter
-        if (cars.length === 0) {
-          console.log('No cars found near user, fetching without location filter');
-          cars = await Car.find(baseFilter).limit(20);
-        }
+      if (user && user.location?.coordinates?.length === 2) {
+        coordinates = user.location.coordinates;
+        console.log('📍 User coordinates found:', coordinates);
       }
     }
 
-    // Default rental date/time if not provided: today and tomorrow, 9 AM to 11 PM
+    if (!coordinates && lat && lng) {
+      const parsedLat = parseFloat(lat);
+      const parsedLng = parseFloat(lng);
+
+      if (!isNaN(parsedLat) && !isNaN(parsedLng)) {
+        coordinates = [parsedLng, parsedLat]; // GeoJSON: [lng, lat]
+        isGuest = true;
+        console.log('📍 Guest coordinates:', coordinates);
+      }
+    }
+
+    // 📅 Default rental date/time handling
     const defaultStartDate = moment().format('YYYY-MM-DD');
     const defaultEndDate = moment().add(1, 'day').format('YYYY-MM-DD');
     const defaultFrom = '09:00 AM';
@@ -319,53 +310,141 @@ export const AllCars = async (req, res) => {
     const userFrom = from || defaultFrom;
     const userTo = to || defaultTo;
 
-    const availableCars = [];
+    console.log('📅 Search dates:', {
+      start: userRentalStartDate,
+      end: userRentalEndDate,
+      from: userFrom,
+      to: userTo
+    });
 
-    for (const car of cars) {
-      let isBooked = false;
+    // 🚫 Function to check if car is booked for the requested dates
+    const isCarBookedForDates = (car, startDate, endDate, fromTime, toTime) => {
+      if (!car.bookedStatus || !Array.isArray(car.bookedStatus) || car.bookedStatus.length === 0) {
+        return false;
+      }
 
-      const userStart = moment(`${userRentalStartDate} ${userFrom}`, 'YYYY-MM-DD hh:mm A');
-      const userEnd = moment(`${userRentalEndDate} ${userTo}`, 'YYYY-MM-DD hh:mm A');
+      const requestedStart = moment(`${startDate} ${fromTime}`, 'YYYY-MM-DD hh:mm A');
+      const requestedEnd = moment(`${endDate} ${toTime}`, 'YYYY-MM-DD hh:mm A');
 
-      // Find bookings overlapping rental period and active/confirmed
-      const bookings = await Booking.find({
-        carId: car._id,
-        status: { $in: ['confirmed', 'active'] },
-        rentalStartDate: { $lte: userRentalEndDate },
-        rentalEndDate: { $gte: userRentalStartDate },
-      });
+      for (const bookedSlot of car.bookedStatus) {
+        // Extract dates from booked status string
+        const bookedMatch = bookedSlot.match(/Booked from (\d{2} \w{3} \d{4}) \(([^)]+)\) to (\d{2} \w{3} \d{4}) \(([^)]+)\)/);
+        
+        if (bookedMatch) {
+          const bookedStartDate = bookedMatch[1]; // "03 Sep 2025"
+          const bookedStartTime = bookedMatch[2]; // "1:13 PM"
+          const bookedEndDate = bookedMatch[3]; // "04 Sep 2025"
+          const bookedEndTime = bookedMatch[4]; // "1:13 PM"
 
-      for (const booking of bookings) {
-        const bookingStart = moment(`${booking.rentalStartDate} ${booking.from}`, 'YYYY-MM-DD hh:mm A');
-        const bookingEnd = moment(`${booking.rentalEndDate} ${booking.to}`, 'YYYY-MM-DD hh:mm A');
+          const bookedStart = moment(`${bookedStartDate} ${bookedStartTime}`, 'DD MMM YYYY h:mm A');
+          const bookedEnd = moment(`${bookedEndDate} ${bookedEndTime}`, 'DD MMM YYYY h:mm A');
 
-        if (userStart.isBefore(bookingEnd) && userEnd.isAfter(bookingStart)) {
-          console.log(`Car ${car._id} is booked during requested time.`);
-          isBooked = true;
-          break;
+          // Check for overlap
+          const hasOverlap = 
+            (requestedStart.isBefore(bookedEnd) && requestedEnd.isAfter(bookedStart)) ||
+            (requestedStart.isSame(bookedStart) && requestedEnd.isSame(bookedEnd));
+
+          if (hasOverlap) {
+            console.log(`🚫 Car ${car._id} is booked during requested time`);
+            return true;
+          }
         }
       }
 
-      if (!isBooked) {
-        availableCars.push(car);
+      return false;
+    };
+
+    if (coordinates) {
+      try {
+        // Step 1: Pehle location-based cars dekho (5km radius mein)
+        const carsWithLocation = await Car.aggregate([
+          {
+            $geoNear: {
+              near: { type: "Point", coordinates },
+              distanceField: "distance",
+              maxDistance: 5000, // 5km radius
+              spherical: true,
+            }
+          },
+          { 
+            $match: baseFilter
+          },
+          {
+            $addFields: {
+              isNearby: true // Mark as nearby car
+            }
+          },
+          {
+            $limit: 50
+          }
+        ]);
+
+        console.log(`📍 Nearby cars found (5km): ${carsWithLocation.length}`);
+
+        // Step 2: Saari default cars bhi lelo
+        const allDefaultCars = await Car.find(baseFilter).limit(50);
+        console.log(`🚗 All default cars found: ${allDefaultCars.length}`);
+
+        // Step 3: Combine karo - nearby cars pehle, phir baaki cars
+        const nearbyCarIds = new Set(carsWithLocation.map(car => car._id.toString()));
+        
+        const otherCars = allDefaultCars.filter(car => 
+          !nearbyCarIds.has(car._id.toString())
+        );
+
+        // Final cars array: nearby cars first, then other cars
+        const allCars = [...carsWithLocation, ...otherCars];
+        
+        // Step 4: Filter out booked cars for requested dates
+        cars = allCars.filter(car => 
+          !isCarBookedForDates(car, userRentalStartDate, userRentalEndDate, userFrom, userTo)
+        );
+
+        console.log(`✅ Final combined cars: ${cars.length} (Nearby: ${carsWithLocation.length}, Others: ${otherCars.length}, After booking filter: ${cars.length})`);
+
+      } catch (geoError) {
+        console.error('❌ Geo query error:', geoError);
+        // Fallback: Simple find karo
+        const allCars = await Car.find(baseFilter).limit(50);
+        // Filter out booked cars
+        cars = allCars.filter(car => 
+          !isCarBookedForDates(car, userRentalStartDate, userRentalEndDate, userFrom, userTo)
+        );
+        console.log(`🔄 Fallback cars: ${allCars.length}, After booking filter: ${cars.length}`);
       }
+    } else {
+      // Step 4: Agar coordinates nahi hain, toh direct all default cars
+      console.log('📍 No coordinates, fetching all default cars...');
+      const allCars = await Car.find(baseFilter).limit(50);
+      // Filter out booked cars
+      cars = allCars.filter(car => 
+        !isCarBookedForDates(car, userRentalStartDate, userRentalEndDate, userFrom, userTo)
+      );
+      console.log(`🚗 Default cars found: ${allCars.length}, After booking filter: ${cars.length}`);
     }
 
-    console.log(`Total cars fetched: ${cars.length}, Available cars: ${availableCars.length}`);
+    // Final check: Agar koi car nahi mila toh empty array bhejo
+    if (cars.length === 0) {
+      console.log('❌ No available cars found after applying all filters');
+      cars = [];
+    }
+
+    console.log(`🎯 Final total cars to show: ${cars.length}`);
 
     return res.status(200).json({
       message: 'Available cars fetched successfully',
-      cars: availableCars,
+      isGuest,
+      cars: cars
     });
+
   } catch (error) {
-    console.error('Error finding available cars:', error);
+    console.error('❌ Error fetching available cars:', error);
     return res.status(500).json({
       message: 'Server error',
       error: error.message,
     });
   }
 };
-
 
 export const getCarsNearUser = async (req, res) => {
   try {

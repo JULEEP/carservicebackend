@@ -5,185 +5,234 @@
   <title>Final Booking Summary</title>
   <style>
     body {
-      font-family: Arial, sans-serif;
-      padding: 30px;
-      background-color: #f4f4f4;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      padding: 10px 15px;
+      background-color: #fff;
+      font-size: 10px;
+      color: #000;
     }
 
     h1 {
       text-align: center;
-      color: #34495e;
-      margin-bottom: 30px;
+      color: #2c3e50;
+      font-size: 13px;
+      margin-bottom: 6px;
+      text-transform: uppercase;
     }
 
-    h2 {
-      background-color: #2980b9;
-      color: white;
-      padding: 10px;
-      margin-top: 30px;
+    .company-header {
+      text-align: center;
+      font-size: 9px;
+      line-height: 1.4;
+      margin-bottom: 6px;
     }
 
     table {
       width: 100%;
       border-collapse: collapse;
-      margin-bottom: 25px;
+      margin-bottom: 6px;
     }
 
     th, td {
-      border: 1px solid #ccc;
-      padding: 10px;
+      padding: 3px 4px;
       text-align: left;
+      border: 1px solid #ccc;
     }
 
     th {
-      background-color: #3498db;
-      color: white;
-      text-transform: capitalize;
+      background-color: #f0f0f0;
+      text-transform: uppercase;
     }
 
-    .image-section {
+    .row-section {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 5px;
+    }
+
+    .half-table {
+      width: 50%;
+    }
+
+    .section-title {
+      background-color: #ecf0f1;
+      padding: 3px 5px;
+      font-weight: bold;
+      border-left: 3px solid #3498db;
+      margin: 6px 0 3px;
+      font-size: 10px;
+    }
+
+    .img-container {
       display: flex;
       flex-wrap: wrap;
-      gap: 15px;
-      margin-top: 15px;
+      gap: 4px;
+      margin-top: 3px;
     }
 
-    .image-section img {
-      max-width: 200px;
-      border: 1px solid #ddd;
-      padding: 4px;
-      background-color: white;
+    .img-box {
+      width: 70px;
+      text-align: center;
     }
 
-    .img-label {
+    .img-box img {
+      width: 100%;
+      height: 45px;
+      object-fit: cover;
+      border: 1px solid #ccc;
+      padding: 1px;
+      border-radius: 2px;
+    }
+
+    .terms, .customer-remark {
+      border: 1px solid #ccc;
+      padding: 5px;
+      font-size: 8.5px;
+      margin-top: 6px;
+      line-height: 1.3;
+    }
+
+    .customer-remark {
+      height: 60px; /* bigger box for manual writing */
+    }
+
+    .signatures {
+      display: flex;
+      justify-content: space-between;
       margin-top: 10px;
-      font-weight: bold;
+      font-size: 9px;
     }
 
-    .small {
-      font-size: 0.9em;
-      color: #666;
+    .signature-box {
+      width: 48%;
+      border: 1px solid #000;
+      height: 50px;
+      padding: 3px;
+      text-align: center;
+    }
+
+    .signature-box p {
+      margin-top: 35px;
+      border-top: 1px solid #000;
+      display: inline-block;
+      padding-top: 2px;
+      font-size: 8px;
     }
   </style>
 </head>
 <body>
   <h1>Final Booking Summary</h1>
 
-  <!-- User Info -->
-  <h2>User Information</h2>
-  <table>
-    <tr><th>Name</th><td><%= booking.userId.name %></td></tr>
-    <tr><th>Email</th><td><%= booking.userId.email %></td></tr>
-    <tr><th>Mobile</th><td><%= booking.userId.mobile %></td></tr>
-  </table>
-
- <h2>User Documents</h2>
-<table>
-  <tr>
-    <th>Document</th>
-    <th>Preview</th>
-    <th>Status</th>
-    <th>Uploaded At</th>
-  </tr>
-  <tr>
-    <td>Aadhar Card</td>
-    <td><img src="<%= booking.userId.documents.aadharCard.url %>" alt="Aadhar Card" width="200" /></td>
-    <td><%= booking.userId.documents.aadharCard.status %></td>
-    <td><%= new Date(booking.userId.documents.aadharCard.uploadedAt).toLocaleString() %></td>
-  </tr>
-  <tr>
-    <td>Driving License</td>
-    <td><img src="<%= booking.userId.documents.drivingLicense.url %>" alt="Driving License" width="200" /></td>
-    <td><%= booking.userId.documents.drivingLicense.status %></td>
-    <td><%= new Date(booking.userId.documents.drivingLicense.uploadedAt).toLocaleString() %></td>
-  </tr>
-</table>
-
-
-  <!-- Car Info -->
-  <h2>Car Information</h2>
-  <table>
-    <tr><th>Car Name</th><td><%= booking.carId.carName %></td></tr>
-    <tr><th>Model</th><td><%= booking.carId.model %></td></tr>
-    <tr><th>Year</th><td><%= booking.carId.year %></td></tr>
-    <tr><th>Vehicle Number</th><td><%= booking.carId.vehicleNumber %></td></tr>
-    <tr><th>Fuel</th><td><%= booking.carId.fuel %></td></tr>
-    <tr><th>Seats</th><td><%= booking.carId.seats %></td></tr>
-    <tr><th>Type</th><td><%= booking.carId.type %></td></tr>
-    <tr><th>Car Type</th><td><%= booking.carId.carType %></td></tr>
-    <tr><th>Description</th><td><%= booking.carId.description %></td></tr>
-    <tr><th>Location</th><td><%= booking.carId.location %></td></tr>
-  </table>
-
-  <!-- Booking Info -->
-  <h2>Booking Information</h2>
-  <table>
-    <tr><th>Status</th><td><%= booking.status %></td></tr>
-    <tr><th>Payment Status</th><td><%= booking.paymentStatus %></td></tr>
-    <tr><th>From</th><td><%= booking.from %></td></tr>
-    <tr><th>To</th><td><%= booking.to %></td></tr>
-    <tr><th>Rental Start Date</th><td><%= booking.rentalStartDate %></td></tr>
-    <tr><th>Rental End Date</th><td><%= booking.rentalEndDate %></td></tr>
-    <tr><th>Total Price</th><td>₹<%= booking.totalPrice %></td></tr>
-    <tr><th>Total</th><td>₹<%= booking.total %></td></tr>
-    <tr><th>Deposit</th><td><%= booking.deposit %></td></tr>
-    <tr><th>Pickup Location</th><td><%= booking.pickupLocation %></td></tr>
-  </table>
-
-  <!-- Deposit Proof -->
-  <h2>Deposit Proof</h2>
-  <div class="image-section">
-    <% booking.depositeProof.forEach(proof => { %>
-      <div>
-        <div class="img-label"><%= proof.label %></div>
-        <img src="<%= proof.url %>" alt="<%= proof.label %>">
-      </div>
-    <% }) %>
+  <div class="company-header">
+    <strong>VARAHI Automotives & Travels</strong><br>
+    Plot No. 358, Teachers Colony, Sagar Complex, B.N. Reddy Nagar, Hyderabad - 500070<br>
+    Call: 84668 88111, 99089 84964
   </div>
 
-  <!-- Car Images Before Pickup -->
-  <h2>Car Images Before Pickup</h2>
-  <div class="image-section">
-    <% booking.carImagesBeforePickup.forEach(img => { %>
-      <img src="<%= img.url %>" alt="Pickup Image">
-    <% }) %>
+  <!-- USER + BOOKING DETAILS -->
+  <div class="row-section">
+    <div class="half-table">
+      <div class="section-title">User Details</div>
+      <table>
+        <tr><th>Name</th><td><%= booking.userId.name %></td></tr>
+        <tr><th>Email</th><td><%= booking.userId.email %></td></tr>
+        <tr><th>Mobile</th><td><%= booking.userId.mobile %></td></tr>
+      </table>
+    </div>
+
+    <div class="half-table">
+      <div class="section-title">Booking Details</div>
+      <table>
+        <tr><th>Booking ID</th><td><%= booking._id %></td></tr>
+        <tr><th>Vehicle</th><td><%= booking.carId ? booking.carId.carName : 'N/A' %></td></tr>
+        <tr><th>Status</th><td><%= booking.status %></td></tr>
+<tr><th>Trip</th><td><%= booking.rentalStartDate %> <%= booking.from || '' %> → <%= booking.rentalEndDate %> <%= booking.to || '' %></td></tr>    
+   <tr><th>Delivery</th><td><%= booking.deliveryDate %> <%= booking.deliveryTime %></td></tr>            
+   <tr><th>Total Fare</th><td><%= booking.amount %></td></tr>
+        <tr><th>Deposit</th><td><%= booking.deposit %></td></tr>
+      </table>
+    </div>
   </div>
 
-  <!-- Car Return Images -->
-  <h2>Car Return Images</h2>
-  <div class="image-section">
-    <% booking.carReturnImages.forEach(img => { %>
-      <img src="<%= img.url %>" alt="Return Image">
-    <% }) %>
-  </div>
+ <!-- CAR IMAGES AFTER RETURN -->
+<div class="section">
+  <div class="section-title">Car Images After Return</div>
 
-  <!-- Return Details -->
-  <% if (booking.returnDetails.length > 0) { %>
-    <h2>Return Details</h2>
-    <table>
-      <tr>
-        <th>Name</th>
-        <th>Email</th>
-        <th>Mobile</th>
-        <th>Alt. Mobile</th>
-        <th>Return Time</th>
-        <th>Return Date</th>
-        <th>Delay Time (hrs)</th>
-        <th>Delay Days</th>
-      </tr>
-      <% booking.returnDetails.forEach(detail => { %>
-        <tr>
-          <td><%= detail.name %></td>
-          <td><%= detail.email %></td>
-          <td><%= detail.mobile %></td>
-          <td><%= detail.alternativeMobile %></td>
-          <td><%= detail.returnTime %></td>
-          <td><%= detail.returnDate %></td>
-          <td><%= detail.delayTime %></td>
-          <td><%= detail.delayDay %></td>
-        </tr>
+  <% if (booking.carReturnImages && booking.carReturnImages.length > 0) { %>
+    <div class="img-container">
+      <% booking.carReturnImages.forEach((imgObj, index) => { %>
+        <% if (imgObj.url) { %>
+          <div class="img-box">
+            <div style="font-size:7px; margin-bottom:2px; font-weight:bold;">
+              Image <%= index + 1 %>
+            </div>
+            <img src="<%= imgObj.url %>" alt="Car After Return <%= index + 1 %>" />
+          </div>
+        <% } %>
       <% }) %>
-    </table>
+    </div>
+  <% } else { %>
+    <p>No return images available.</p>
   <% } %>
+</div>
+
+
+  <!-- DELAYED PAYMENT PROOF SECTION -->
+  <div class="section">
+    <div class="section-title">Delayed Payment Proof</div>
+    <% if (booking.delayedPaymentProof && booking.delayedPaymentProof.url) { %>
+      <div class="img-container">
+        <div class="img-box">
+          <img src="<%= booking.delayedPaymentProof.url %>" alt="Delayed Payment Proof" />
+          <div class="uploaded-at" style="font-size:7px; margin-top:2px;">
+            Uploaded At: <%= booking.delayedPaymentProof.uploadedAt ? new Date(booking.delayedPaymentProof.uploadedAt).toLocaleString() : 'N/A' %>
+          </div>
+        </div>
+      </div>
+    <% } else { %>
+      <p>No delayed payment proof available.</p>
+    <% } %>
+  </div>
+
+
+
+  <!-- CUSTOMER REMARK -->
+  <div class="customer-remark">
+    <strong>Customer Remark:</strong><br>
+  </div>
+
+  <!-- TERMS AND CONDITIONS -->
+  <div class="terms">
+    <strong>TERMS AND CONDITIONS:</strong><br>
+    1) The customer should check all the relevant papers and vehicle before taking hire under his/her custody.<br>
+    2) We are not responsible for clutch plates and underbody damages & engine damage. Customer should bear anything that happens.<br>
+    3) If the car is not returned before the return time, Varahi Cars have all the rights to take the car from any place.<br>
+    4) Insurance will not be claimed for the damage below ₹2 lakhs. Customer should bear the repair amount and also pay the rent amount as T&S apply.<br>
+    5) I am responsible for any police case or crime during my booking time.<br>
+    6) If vehicle speed crosses 110 km/h, the customer shall be given two overspeed alerts through message. After that, if overspeed occurs again, the customer shall be liable to pay ₹500/- per day as penalty.
+  </div>
+
+  <!-- IMPORTANT NOTES -->
+  <div class="terms">
+    <strong>IMPORTANT NOTES:</strong><br>
+    IF THE CUSTOMER COMMITS ANY OFFENCE / CRIME / ACCIDENT ETC., THE COMPANY WILL HANDOVER THE FILE TO THE AREA POLICE STATION.<br><br>
+    1) Varahi Cars is not responsible if Fastag is not working.<br>
+    2) Varahi Cars is not responsible for extra fuel or extra Fastag recharge.<br>
+    3) <strong>Late Hours Charges:</strong><br>
+    &nbsp;&nbsp;&nbsp;a) ₹300/- per hour for 5 Seater<br>
+    &nbsp;&nbsp;&nbsp;b) ₹400/- per hour for 7 Seater<br>
+    &nbsp;&nbsp;&nbsp;c) ₹1000/- per hour for Premium Cars
+  </div>
+
+  <!-- SIGNATURE BOXES -->
+  <div class="signatures">
+    <div class="signature-box">
+      <p>Staff Signature</p>
+    </div>
+    <div class="signature-box">
+      <p>Customer Signature</p>
+    </div>
+  </div>
 </body>
 </html>

@@ -19,6 +19,9 @@ const userSchema = new Schema({
   otp: {
     type: String,
   },
+      forgotOTP: { type: String, },
+  forgotOtpExpires: { type: Date, },
+  isForgotPasswordVerified: { type: Boolean, default: false },  // New field
   otpExpires: {
     type: Date,
   },
@@ -95,31 +98,38 @@ totalWalletAmount: {
     }
   ],
 
-  documents: {
+ documents: {
   aadharCard: {
-    url: { type: String },
-    uploadedAt: { type: Date },
-    status: {
-      type: String,
-      enum: ['pending', 'approved', 'rejected', 'verified'],
-      default: 'pending',
-    },
-    extractedText: { type: String },
-    regexUsed: { type: String },
-    message: { type: String }  // 👈 add this
+    type: new mongoose.Schema({
+      url: { type: String },
+      uploadedAt: { type: Date },
+      status: {
+        type: String,
+        enum: ['pending', 'approved', 'rejected', 'verified'],
+        default: 'pending',
+      },
+      extractedText: { type: String },
+      regexUsed: { type: String },
+      message: { type: String }
+    }, { _id: false }), // 👈 prevents nested _id
+    default: undefined // ✅ Important: allow this to be optional
   },
+
   drivingLicense: {
-    url: { type: String },
-    uploadedAt: { type: Date },
-    status: {
-      type: String,
-      enum: ['pending', 'approved', 'rejected', 'verified'],
-      default: 'pending',
-    },
-    extractedText: { type: String },
-    regexUsed: { type: String },
-    message: { type: String }  // 👈 add this
-  },
+    type: new mongoose.Schema({
+      url: { type: String },
+      uploadedAt: { type: Date },
+      status: {
+        type: String,
+        enum: ['pending', 'approved', 'rejected', 'verified'],
+        default: 'pending',
+      },
+      extractedText: { type: String },
+      regexUsed: { type: String },
+      message: { type: String }
+    }, { _id: false }), // 👈 prevents nested _id
+    default: undefined // ✅ Important: allow this to be optional
+  }
 },
 }, {
   timestamps: true,

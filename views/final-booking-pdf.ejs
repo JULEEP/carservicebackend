@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Final Booking Summary</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      padding: 10px 15px;
+      background-color: #fff;
+      font-size: 10px;
+      color: #000;
+    }
+
+    h1 {
+      text-align: center;
+      color: #2c3e50;
+      font-size: 13px;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+    }
+
+    .company-header {
+      text-align: center;
+      font-size: 9px;
+      line-height: 1.4;
+      margin-bottom: 6px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 6px;
+    }
+
+    th, td {
+      padding: 3px 4px;
+      text-align: left;
+      border: 1px solid #ccc;
+    }
+
+    th {
+      background-color: #f0f0f0;
+      text-transform: uppercase;
+    }
+
+    .row-section {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 5px;
+    }
+
+    .half-table {
+      width: 50%;
+    }
+
+    .section-title {
+      background-color: #ecf0f1;
+      padding: 3px 5px;
+      font-weight: bold;
+      border-left: 3px solid #3498db;
+      margin: 6px 0 3px;
+      font-size: 10px;
+    }
+
+    .img-container {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 3px;
+    }
+
+    .img-box {
+      width: 70px;
+      text-align: center;
+    }
+
+    .img-box img {
+      width: 100%;
+      height: 45px;
+      object-fit: cover;
+      border: 1px solid #ccc;
+      padding: 1px;
+      border-radius: 2px;
+    }
+
+    .terms, .customer-remark {
+      border: 1px solid #ccc;
+      padding: 5px;
+      font-size: 8.5px;
+      margin-top: 6px;
+      line-height: 1.3;
+    }
+
+    .customer-remark {
+      height: 60px;
+    }
+
+    .signatures {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 10px;
+      font-size: 9px;
+    }
+
+    .signature-box {
+      width: 48%;
+      border: 1px solid #000;
+      height: 50px;
+      padding: 3px;
+      text-align: center;
+    }
+
+    .signature-box p {
+      margin-top: 35px;
+      border-top: 1px solid #000;
+      display: inline-block;
+      padding-top: 2px;
+      font-size: 8px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Final Booking Summary</h1>
+
+  <div class="company-header">
+    <strong>VARAHI Automotives & Travels</strong><br>
+    Plot No. 358, Teachers Colony, Sagar Complex, B.N. Reddy Nagar, Hyderabad - 500070<br>
+    Call: 84668 88111, 99089 84964
+  </div>
+
+  <!-- USER + BOOKING DETAILS -->
+  <div class="row-section">
+    <div class="half-table">
+      <div class="section-title">User Details</div>
+      <table>
+        <tr><th>Name</th><td><%= booking.userId.name %></td></tr>
+        <tr><th>Email</th><td><%= booking.userId.email %></td></tr>
+        <tr><th>Mobile</th><td><%= booking.userId.mobile %></td></tr>
+      </table>
+    </div>
+
+    <div class="half-table">
+      <div class="section-title">Booking Details</div>
+      <table>
+        <tr><th>Booking ID</th><td><%= booking._id %></td></tr>
+        <tr><th>Vehicle</th><td><%= booking.carId ? booking.carId.carName : 'N/A' %></td></tr>
+        <tr><th>Status</th><td><%= booking.status %></td></tr>
+        <tr><th>Trip</th>
+          <td>
+            <%= booking.rentalStartDate %> (<%= booking.from %>) → 
+            <%= booking.rentalEndDate %> (<%= booking.to %>)
+          </td>
+        </tr>
+        <tr><th>Delivery</th>
+          <td><%= booking.deliveryDate %> at <%= booking.deliveryTime %></td>
+        </tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- PAYMENT SECTION -->
+  <div class="section">
+    <div class="section-title">Payment Details</div>
+    <table>
+      <tr><th>Total Price</th><td>₹<%= booking.totalPrice %></td></tr>
+      <tr><th>Advance Paid</th><td>₹<%= booking.advancePayment %></td></tr>
+      <tr><th>Deposit Paid</th><td>₹<%= booking.depositPayment %></td></tr>
+      <tr><th>Remaining Amount</th><td>₹<%= booking.remainingAmount %></td></tr>
+      <tr><th>Payment Status</th><td><%= booking.paymentStatus %></td></tr>
+      <tr><th>Transaction ID</th><td><%= booking.transactionId || 'N/A' %></td></tr>
+    </table>
+  </div>
+
+  <!-- CAR IMAGES AFTER RETURN -->
+  <div class="section">
+    <div class="section-title">Car Images After Return</div>
+    <% if (booking.carReturnImages && booking.carReturnImages.length > 0) { %>
+      <div class="img-container">
+        <% booking.carReturnImages.forEach((imgObj) => { %>
+          <div class="img-box">
+            <img src="<%= imgObj.url %>" alt="Car After Return" />
+          </div>
+        <% }) %>
+      </div>
+    <% } else { %>
+      <p>No return images available.</p>
+    <% } %>
+  </div>
+
+  <!-- CUSTOMER REMARK -->
+  <div class="customer-remark">
+    <strong>Customer Remark:</strong><br>
+    <%= booking.customerRemark || '__________________________' %>
+  </div>
+
+  <!-- TERMS AND CONDITIONS -->
+  <div class="terms">
+    <strong>TERMS AND CONDITIONS:</strong><br>
+    1) The customer should check all relevant papers and vehicle before taking hire.<br>
+    2) Not responsible for clutch plates and underbody damages & engine damage.<br>
+    3) Late fees apply as per vehicle type.<br>
+    4) Insurance claim conditions and penalties apply.<br>
+    5) Customer responsible for police or accident issues.<br>
+  </div>
+
+  <!-- SIGNATURE BOXES -->
+  <div class="signatures">
+    <div class="signature-box">
+      <p>Staff Signature</p>
+    </div>
+    <div class="signature-box">
+      <p>Customer Signature</p>
+    </div>
+  </div>
+</body>
+</html>

@@ -459,7 +459,7 @@ export const getAllBookings = async (req, res) => {
         rentalEndDate: booking.rentalEndDate,
         from: booking.from,
         to: booking.to,
-        totalPrice: booking.totalPrice,
+        totalPrice: booking.amount,
         total: booking.total,
         status: booking.status,
         paymentStatus: booking.paymentStatus,
@@ -475,6 +475,14 @@ export const getAllBookings = async (req, res) => {
         carReturnImages: booking.carReturnImages,
         delayedPaymentProof: booking.delayedPaymentProof,
         pickupLocation: car ? car.location : null,
+        isAdvancePayment: booking.isAdvancePayment,
+        completePayment: booking.completePayment,
+        advancePayment: booking.advancePayment,
+        remainingAmount: booking.remainingAmount,
+        depositAmount: booking.depositAmount,
+        totalRemainingPayment: booking.totalRemainingPayment,
+        isCarWash: booking.isCarWash,
+        carWashAmount: booking.carWashAmount,
         createdAt: booking.createdAt,
         updatedAt: booking.updatedAt,
       car: car
@@ -530,13 +538,13 @@ export const getTodaysBookings = async (req, res) => {
   try {
     let queryDate;
 
+    // Check if date is provided in the query
     if (req.query.date) {
-      // Expecting date in yyyy/mm/dd format
-      const parts = req.query.date.split('/'); // ["2025", "06", "08"]
+      const parts = req.query.date.split('/');
 
       if (parts.length === 3) {
         const year = parseInt(parts[0], 10);
-        const month = parseInt(parts[1], 10) - 1; // JS months 0-based
+        const month = parseInt(parts[1], 10) - 1; // JavaScript months are 0-based
         const day = parseInt(parts[2], 10);
 
         queryDate = new Date(year, month, day);
@@ -548,31 +556,43 @@ export const getTodaysBookings = async (req, res) => {
         return res.status(400).json({ message: 'Invalid date format. Use yyyy/mm/dd' });
       }
     } else {
-      queryDate = new Date(); // default today
+      queryDate = new Date(); // Default to today
     }
 
+    // Set the start and end of the day
     const startOfDay = new Date(queryDate.getFullYear(), queryDate.getMonth(), queryDate.getDate());
     const endOfDay = new Date(queryDate.getFullYear(), queryDate.getMonth(), queryDate.getDate(), 23, 59, 59, 999);
 
+    // Format for string comparison (YYYY-MM-DD)
+    const dateString = queryDate.toISOString().split('T')[0]; // "2025-11-15"
+
+    // Fetch the bookings for today
     const bookings = await Booking.find({
-      createdAt: {
-        $gte: startOfDay,
-        $lte: endOfDay,
-      },
+      $or: [
+        {
+          createdAt: { $gte: startOfDay, $lte: endOfDay }, // Check if createdAt is today
+        },
+        {
+          // For string dates, compare as strings
+          rentalStartDate: dateString
+        },
+      ]
     })
-      .populate('userId', 'name email')
-      .populate('carId');
+    .populate('userId', 'name email')
+    .populate('carId');
 
     const formattedBookings = bookings.map((booking) => {
+      const car = booking.carId;
+
       return {
         _id: booking._id,
         userId: booking.userId,
-        carId: booking.carId._id,
-        rentalStartDate: booking.rentalStartDate,  // Directly using rentalStartDate
-        rentalEndDate: booking.rentalEndDate,      // Directly using rentalEndDate
-        from: booking.from,                        // Directly using booking.from
-        to: booking.to,                            // Directly using booking.to
-        totalPrice: booking.totalPrice,
+        carId: car?._id || null,
+        rentalStartDate: booking.rentalStartDate,
+        rentalEndDate: booking.rentalEndDate,
+        from: booking.from,
+        to: booking.to,
+        totalPrice: booking.amount,
         total: booking.total,
         status: booking.status,
         paymentStatus: booking.paymentStatus,
@@ -580,28 +600,30 @@ export const getTodaysBookings = async (req, res) => {
         otp: booking.otp,
         deposit: booking.deposit,
         delayedPaymentProof: booking.delayedPaymentProof,
-        pickupLocation: booking.carId.location || null,
+        pickupLocation: car?.location || null,
         deliveryDate: booking.deliveryDate,
-      deliveryTime: booking.deliveryTime,
-      extensions: Array.isArray(booking.extensions)
-        ? booking.extensions.map((ext) => ({
-            hours: ext.hours,
-            amount: ext.amount,
-            transactionId: ext.transactionId,
-            _id: ext._id,
-            extendedAt: ext.extendedAt,
-          }))
-        : [],
+        deliveryTime: booking.deliveryTime,
+        extensions: Array.isArray(booking.extensions)
+          ? booking.extensions.map((ext) => ({
+              hours: ext.hours,
+              amount: ext.amount,
+              transactionId: ext.transactionId,
+              _id: ext._id,
+              extendedAt: ext.extendedAt,
+            }))
+          : [],
         createdAt: booking.createdAt,
         updatedAt: booking.updatedAt,
-        car: {
-          _id: booking.carId._id,
-          carName: booking.carId.carName,
-          model: booking.carId.model,
-          pricePerHour: booking.carId.pricePerHour,
-          location: booking.carId.location,
-          carImage: booking.carId.carImage,
-        },
+        car: car
+          ? {
+              _id: car._id,
+              carName: car.carName,
+              model: car.model,
+              pricePerHour: car.pricePerHour,
+              location: car.location,
+              carImage: car.carImage,
+            }
+          : null,
       };
     });
 
@@ -611,11 +633,9 @@ export const getTodaysBookings = async (req, res) => {
     });
   } catch (err) {
     console.error('Error fetching bookings:', err);
-    return res.status(500).json({ message: 'Server error' });
+    return res.status(500).json({ message: 'Server error', error: err.message });
   }
 };
-
-
 
 export const getSingleBooking = async (req, res) => {
   try {
@@ -649,7 +669,7 @@ export const getSingleBooking = async (req, res) => {
       rentalEndDate: booking.rentalEndDate,
       from: booking.from,
       to: booking.to,
-      totalPrice: booking.totalPrice,
+      totalPrice: booking.amount,
       total: booking.total,
       status: booking.status,
       paymentStatus: booking.paymentStatus,
@@ -761,7 +781,9 @@ export const verifyBookingOtp = async (req, res) => {
       return res.status(400).json({ message: 'OTP is required' });
     }
 
-    const booking = await Booking.findById(bookingId).populate('userId', 'name email mobile documents');
+const booking = await Booking.findById(bookingId)
+  .populate('userId', 'name email mobile documents')
+  .populate('carId', 'carName'); // ✅ this line adds car details
 
     if (!booking) {
       return res.status(404).json({ message: 'Booking not found' });
@@ -836,7 +858,7 @@ export const getActiveBookings = async (req, res) => {
       rentalEndDate: booking.rentalEndDate,
       from: booking.from,
       to: booking.to,
-      totalPrice: booking.totalPrice,
+      totalPrice: booking.amount,
       total: booking.total,
       status: booking.status,
       paymentStatus: booking.paymentStatus,
@@ -934,7 +956,7 @@ export const getCompletedBookings = async (req, res) => {
         rentalEndDate: rentalEnd.toLocaleDateString('en-US'),
         from: formatTime12Hour(rentalStart),
         to: formatTime12Hour(rentalEnd),
-        totalPrice: booking.totalPrice,
+        totalPrice: booking.amount,
         total: booking.total,
         status: booking.status,
         paymentStatus: booking.paymentStatus,
@@ -1092,7 +1114,7 @@ export const getBookingsByDate = async (req, res) => {
         rentalEndDate: rentalEnd.toLocaleDateString('en-US'),
         from: formatTime12Hour(rentalStart),
         to: formatTime12Hour(rentalEnd),
-        totalPrice: booking.totalPrice,
+        totalPrice: booking.amount,
         total: booking.total,
         status: booking.status,
         paymentStatus: booking.paymentStatus,
@@ -1200,7 +1222,8 @@ export const verifyReturnOTP = async (req, res) => {
 
     const booking = await Booking.findById(bookingId)
       .populate('userId', 'name email mobile documents')
-      .populate('carId');
+      .populate('carId', 'carName')
+
 
     if (!booking) {
       return res.status(404).json({ message: 'Booking not found' });
@@ -1251,48 +1274,61 @@ export const verifyReturnOTP = async (req, res) => {
 
 
 async function generateFinalBookingPDF(booking) {
-  const templatePath = path.join(__dirname, '../views/finalBookingSummary.ejs');
+  try {
+    // Path to your EJS template
+    const templatePath = path.join(__dirname, '../views/finalBookingSummary.ejs');
 
-  const html = await ejs.renderFile(templatePath, {
-    user: booking.userId,
-    booking: {
-      ...booking._doc,
-      car: booking.carId,
-    }
-  });
+    // Render the EJS template to HTML
+    const html = await ejs.renderFile(templatePath, {
+      user: booking.userId,
+      booking: {
+        ...booking._doc,
+        car: booking.carId,
+      },
+    });
 
-  const browser = await puppeteer.launch({
-  headless: 'new',
-  timeout: 60000,
-  args: ['--no-sandbox', '--disable-setuid-sandbox'] // ✅ this is critical when running as root
-});
+    // Launch Puppeteer
+    const browser = await puppeteer.launch({
+      headless: 'new',
+      timeout: 60000,
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
 
-  const page = await browser.newPage();
+    const page = await browser.newPage();
 
-  // Block unnecessary network requests (e.g., images, fonts)
-  await page.setRequestInterception(true);
-  page.on('request', (request) => {
-    if (request.resourceType() === 'image' || request.resourceType() === 'stylesheet' || request.resourceType() === 'font') {
-      request.abort();  // Block the request
-    } else {
-      request.continue();
-    }
-  });
+    // ✅ Allow all images to load
+    // If you want, you can still block fonts/stylesheets to make it faster
+    // await page.setRequestInterception(true);
+    // page.on('request', (request) => {
+    //   if (request.resourceType() === 'stylesheet' || request.resourceType() === 'font') {
+    //     request.abort();
+    //   } else {
+    //     request.continue();
+    //   }
+    // });
 
-  // Set content and wait until the page loads
-  await page.setContent(html, { waitUntil: 'networkidle2' });  // Adjust this if necessary
+    // Set the HTML content
+    await page.setContent(html, { waitUntil: 'networkidle0' }); // wait until all network requests finish
 
-  const fileName = `final_booking_${booking._id}.pdf`;
-  const outputPath = path.join(__dirname, '../uploads/finalbookingPdf', fileName);
+    // PDF output
+    const fileName = `final_booking_${booking._id}.pdf`;
+    const outputPath = path.join(__dirname, '../uploads/finalbookingPdf', fileName);
 
-  await page.pdf({ path: outputPath, format: 'A4' });
-  await browser.close();
+    await page.pdf({
+      path: outputPath,
+      format: 'A4',
+      printBackground: true, // ✅ ensures background colors/images show
+      margin: { top: '15px', bottom: '15px', left: '15px', right: '15px' },
+    });
 
-  // Return relative URL (remove base url)
-  return `/uploads/finalbookingPdf/${fileName}`;
+    await browser.close();
+
+    return `/uploads/finalbookingPdf/${fileName}`;
+  } catch (err) {
+    console.error('Error generating booking PDF:', err);
+    throw err;
+  }
 }
-
-
 
 export const uploadDepositeProof = async (req, res) => {
   try {
@@ -1429,7 +1465,6 @@ export const uploadCarImagesBeforePickup = async (req, res) => {
 };
 
 
-// 2. uploadCarReturnImages - images upload karne ke baad OTP generate kare aur bheje
 export const uploadCarReturnImages = async (req, res) => {
   try {
     const { bookingId } = req.params;
@@ -1467,21 +1502,20 @@ export const uploadCarReturnImages = async (req, res) => {
     // Push uploaded image info to booking.carReturnImages
     booking.carReturnImages.push(...uploaded);
 
-    // Generate OTP here and save in booking
-    const returnOTP = generateReturnOTP();
-    booking.returnOTP = returnOTP;
+    // ❌ OTP generation removed
+    // const returnOTP = generateReturnOTP();
+    // booking.returnOTP = returnOTP;
 
     await booking.save();
 
     return res.status(200).json({
-      message: 'Car return images uploaded successfully',
-      carReturnImages: booking.carReturnImages,
-      returnOTP // OTP yaha response me bhej rahe hain
+      message: 'Car return images uploaded successfully ✅',
+      carReturnImages: booking.carReturnImages
     });
 
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ message: 'Error uploading return images', error: err.message });
+    return res.status(500).json({ message: 'Error uploading return images ❌', error: err.message });
   }
 }
 
@@ -1515,7 +1549,7 @@ const ocrSpace = async (filePath) => {
       {
         headers: {
           ...form.getHeaders(),
-          apikey: "helloworld", // free API key, replace with your own
+          apikey: "2c4dc44f7e88957", // Use your OCR API key here
         },
         maxBodyLength: Infinity,
       }
@@ -1532,6 +1566,7 @@ const ocrSpace = async (filePath) => {
   }
 };
 
+
 export const uploadUserDocumentsByStaff = async (req, res) => {
   try {
     const { userId } = req.params;
@@ -1543,15 +1578,14 @@ export const uploadUserDocumentsByStaff = async (req, res) => {
     const hasLicense = req.files?.drivingLicense;
     if (!hasAadhar && !hasLicense) {
       return res.status(400).json({
-        message:
-          "Please upload at least Aadhar card or Driving License.",
+        message: "Please upload at least Aadhar card or Driving License.",
       });
     }
 
     const uploadedDocs = {};
     const userName = user.name?.toLowerCase().trim() || "";
 
-    // ✅ helper with validation
+    // ✅ helper for OCR validation
     const validateDocument = (text, regexPattern, docType) => {
       const regex = new RegExp(regexPattern);
       let status = "pending";
@@ -1576,10 +1610,10 @@ export const uploadUserDocumentsByStaff = async (req, res) => {
       return { status, message };
     };
 
-    // Aadhaar
+    // Aadhaar upload
     if (hasAadhar) {
       const aadharUpload = await cloudinary.uploader.upload(
-        req.files.aadharCard.tempFilePath,
+        hasAadhar.tempFilePath,
         { folder: "user_documents/aadhar" }
       );
 
@@ -1592,69 +1626,64 @@ export const uploadUserDocumentsByStaff = async (req, res) => {
       fs.unlink(tempPath, () => {});
 
       const aadharRegex = "\\b\\d{4}\\s?\\d{4}\\s?\\d{4}\\b";
-      const { status, message } = validateDocument(
-        text,
-        aadharRegex,
-        "Aadhar"
-      );
+      const { status, message } = validateDocument(text, aadharRegex, "Aadhar");
 
       uploadedDocs.aadharCard = {
         url: aadharUpload.secure_url,
         uploadedAt: new Date(),
         status,
-        message, // ✅ always included
+        message,
         extractedText: text || "",
         regexUsed: aadharRegex,
       };
     }
 
-    // Driving License
+    // Driving License upload
     if (hasLicense) {
       const licenseUpload = await cloudinary.uploader.upload(
-        req.files.drivingLicense.tempFilePath,
+        hasLicense.tempFilePath,
         { folder: "user_documents/license" }
       );
 
       const tempPath = path.join(
         "./tmp",
-        `license_${Date.now()}${path.extname(
-          licenseUpload.secure_url
-        )}`
+        `license_${Date.now()}${path.extname(licenseUpload.secure_url)}`
       );
       await downloadFile(licenseUpload.secure_url, tempPath);
       const text = await ocrSpace(tempPath);
       fs.unlink(tempPath, () => {});
 
-      const dlRegex =
-        "([A-Z]{2}[- ]?\\d{2}[- ]?\\d{11}|\\b\\d{16}\\b)";
-      const { status, message } = validateDocument(
-        text,
-        dlRegex,
-        "Driving License"
-      );
+      const dlRegex = "([A-Z]{2}[- ]?\\d{2}[- ]?\\d{11}|\\b\\d{16}\\b)";
+      const { status, message } = validateDocument(text, dlRegex, "Driving License");
 
       uploadedDocs.drivingLicense = {
         url: licenseUpload.secure_url,
         uploadedAt: new Date(),
         status,
-        message, // ✅ always included
+        message,
         extractedText: text || "",
         regexUsed: dlRegex,
       };
     }
 
-    // ✅ Save
-    user.documents = { ...user.documents, ...uploadedDocs };
+    // ✅ Only set existing keys to prevent Mongoose casting error
+    user.documents = {
+      ...user.documents,
+      ...(uploadedDocs.aadharCard && { aadharCard: uploadedDocs.aadharCard }),
+      ...(uploadedDocs.drivingLicense && { drivingLicense: uploadedDocs.drivingLicense }),
+    };
+
     await user.save();
 
     return res.status(200).json({
-      message: "Documents uploaded and processed successfully by staff",
+      message: "Documents uploaded and processed successfully by staff ✅",
       documents: user.documents,
     });
+
   } catch (error) {
     console.error("🛑 Upload error:", error);
     return res.status(500).json({
-      message: "Error uploading or verifying documents",
+      message: "Error uploading or verifying documents ❌",
       error: error.message,
     });
   }

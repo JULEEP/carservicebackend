@@ -32,6 +32,8 @@ const bookingSchema = new Schema({
   totalPrice: {
     type: Number,
   },
+     isCarWash: { type: Boolean, default: false },
+    carWashAmount: { type: Number, default: 0 },
   status: {
     type: String,
     enum: ['pending', 'confirmed', 'cancelled', 'completed', 'active'],
@@ -95,9 +97,10 @@ extensions: [
 
   paymentStatus: {
     type: String,
-    enum: ['pending', 'Paid', 'unpaid', 'Cash on Delivery'],
+    enum: ['pending', 'Pending', 'Paid', 'unpaid', 'Partial', 'Cash on Delivery'],
     default: 'pending',
   },
+  totalRemainingPayment: { type: Number, default: 0 },
   delayedPaymentProof: {
   url: String,
   uploadedAt: Date
@@ -106,6 +109,8 @@ extensions: [
   type: String,
   default: null,
 },
+
+  isAnyDepositeProof: { type: Boolean, default: false },
 finalBookingPDF: {
   type: String,
   default: null
@@ -132,6 +137,22 @@ finalBookingPDF: {
    amount: {
     type: Number,
   },
+      advancePaymentAmount: { type: Number, default: 0 },
+    isAdvancePayment: { type: Boolean, default: false },
+    completePayment: { type: Boolean, default: false },
+       // 🆕 Added fields for partial payment tracking
+    advancePayment: {
+      type: Number,
+      default: 0,
+    },
+    remainingAmount: {
+      type: Number,
+      default: 0,
+    },
+    isAdvancePayment: {
+      type: Boolean,
+      default: false,
+    },
   returnOTP: {
   type: String,
   default: null,
@@ -143,6 +164,12 @@ advancePaidStatus: {
     type: Boolean,
     default: false, // Default to false, i.e., not paid
   },
+
+  depositAmount: {
+  type: Number, // auto ₹1000/day if deposit empty
+  default: 0,
+},
+totalPaidNow: { type: Number, default: 0 }, // ✅ NEW FIELD
   createdAt: {
     type: Date,
     default: Date.now,

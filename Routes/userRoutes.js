@@ -27,6 +27,11 @@ import {
      deleteUser,
      updateUserDocuments,
      userLogin,
+     completeBookingPayment,
+     forgotPassword,
+     verifyForgotPassword,
+     setNewPassword,
+     resendOtp,
     } from '../Controller/UserController.js'; // Import UserController
 
 const router = express.Router();
@@ -55,6 +60,7 @@ router.put('/edit-profile/:userId', editProfileImage);  // Profile editing by us
 // Get the user profile by userId
 router.get('/get-profile/:id', getProfile);  // Get profile by userId
 router.post('/create-booking', createBooking);  // Get profile by userId
+router.post("/complete-payment/:userId/:bookingId", completeBookingPayment);
 // Assuming you're using Express router
 router.get('/bookings/:userId', getUserBookings);
 router.get('/booking-summary/:userId/:bookingId', getBookingSummary);
@@ -79,6 +85,17 @@ router.delete('/delete-user/:userId', deleteUser);
 
 router.post('/razorpay-webhook', express.json({ type: '*/*' }), razorpayWebhook);
 
+
+// Route for initiating forgot password (sending OTP)
+router.post('/forgot-password', forgotPassword);  
+
+// Route for verifying OTP for forgot password
+router.post('/verify-forgot-password', verifyForgotPassword);  
+
+// Route for setting the new password after OTP verification
+// User ID is passed as a URL parameter
+router.post('/set-new-password', setNewPassword); 
+router.post('/resendotp', resendOtp);  
 
 
 
