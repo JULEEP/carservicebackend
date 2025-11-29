@@ -481,8 +481,8 @@ export const getProfile = async (req, res) => {
 
 // 🔑 Razorpay initialization with LIVE keys
 const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID || "rzp_live_R7WEc7UNXkN075",
-  key_secret: process.env.RAZORPAY_KEY_SECRET || "jUOpBXCu6P3L1QwVnmlvI8HI",
+  key_id: process.env.RAZORPAY_KEY_ID || "rzp_test_RgqXPvDLbgEIVv",
+  key_secret: process.env.RAZORPAY_KEY_SECRET || "1FQJrX3Ol38hWDeZ4CRI7O3i",
 });
 
 // 🔑 Twilio initialization
