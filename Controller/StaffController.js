@@ -15,6 +15,12 @@ import axios from 'axios';
 import FormData from 'form-data';
 import https from 'https';
 import moment from 'moment';
+import Car from '../Models/Car.js';
+import CommonBooking from '../Models/CommonBooking.js';
+import CarWashBooking from '../Models/CarWashBooking.js';
+import CarDecorBooking from '../Models/CarDecorBooking.js';
+import ServiceBooking from '../Models/ServiceBooking.js';
+import ServiceName from '../Models/ServiceName.js';
 
 
 
@@ -443,10 +449,65 @@ export const getStaffProfile = async (req, res) => {
 
 
 export const getAllBookings = async (req, res) => {
+  console.time('⏱️ TOTAL getAllBookings');
+
   try {
-    const bookings = await Booking.find()
+    console.time('📦 DB QUERY');
+
+    const bookings = await Booking.find(
+      {},
+      {
+        userId: 1,
+        carId: 1,
+        rentalStartDate: 1,
+        rentalEndDate: 1,
+        from: 1,
+        to: 1,
+        amount: 1,
+        total: 1,
+        status: 1,
+        paymentStatus: 1,
+        transactionId: 1,
+        otp: 1,
+        returnOTP: 1,
+        depositPDF: 1,
+        finalBookingPDF: 1,
+        advancePaidStatus: 1,
+        deposit: 1,
+        returnDetails: 1,
+        carImagesBeforePickup: 1,
+        carReturnImages: 1,
+        delayedPaymentProof: 1,
+        customerTookCar: 1,
+        isAdvancePayment: 1,
+        completePayment: 1,
+        advancePayment: 1,
+        remainingAmount: 1,
+        depositAmount: 1,
+        totalRemainingPayment: 1,
+        isCarWash: 1,
+        carWashAmount: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        carReplacementHistory: 1
+      }
+    )
       .populate('userId', 'name email')
-      .populate('carId');
+      .populate(
+        'carId',
+        'carName model year pricePerHour pricePerDay extendedPrice description delayPerHour delayPerDay vehicleNumber availability location carType fuel branch seats type status carImage carDocs runningStatus'
+      )
+      // ✅ populate replacement cars (ONLY carName & carImage)
+      .populate('carReplacementHistory.oldCarId', 'carName carImage')
+      .populate('carReplacementHistory.newCarId', 'carName carImage')
+      .lean({ virtuals: false });
+
+    console.timeEnd('📦 DB QUERY');
+    console.log(`📊 Total bookings fetched: ${bookings.length}`);
+
+    // ----------------------------
+
+    console.time('🧠 FORMAT BOOKINGS');
 
     const formattedBookings = bookings.map((booking) => {
       const car = booking.carId;
@@ -474,6 +535,7 @@ export const getAllBookings = async (req, res) => {
         carImagesBeforePickup: booking.carImagesBeforePickup,
         carReturnImages: booking.carReturnImages,
         delayedPaymentProof: booking.delayedPaymentProof,
+        customerTookCar: booking.customerTookCar,
         pickupLocation: car ? car.location : null,
         isAdvancePayment: booking.isAdvancePayment,
         completePayment: booking.completePayment,
@@ -485,41 +547,41 @@ export const getAllBookings = async (req, res) => {
         carWashAmount: booking.carWashAmount,
         createdAt: booking.createdAt,
         updatedAt: booking.updatedAt,
-      car: car
-  ? {
-      _id: car._id,
-      carName: car.carName,
-      model: car.model,
-      year: car.year,
-      pricePerHour: car.pricePerHour,
-      pricePerDay: car.pricePerDay,
-      extendedPrice: {
-        perHour: car.extendedPrice?.perHour,
-        perDay: car.extendedPrice?.perDay,
-      },
-      description: car.description,
-      delayPerHour: car.delayPerHour,
-      delayPerDay: car.delayPerDay,
-      vehicleNumber: car.vehicleNumber,
-      availability: car.availability,
-      location: car.location,
-      carType: car.carType,
-      fuel: car.fuel,
-      branch: {
-        name: car.branch?.name,
-        location: car.branch?.location,
-      },
-      seats: car.seats,
-      type: car.type,
-      status: car.status,
-      carImage: car.carImage,
-      carDocs: car.carDocs,
-      runningStatus: car.runningStatus,
-    }
-  : null
 
+        // ✅ replacement object as-is
+        carReplacementHistory: booking.carReplacementHistory || null,
+
+        car: car
+          ? {
+              _id: car._id,
+              carName: car.carName,
+              model: car.model,
+              year: car.year,
+              pricePerHour: car.pricePerHour,
+              pricePerDay: car.pricePerDay,
+              extendedPrice: car.extendedPrice || {},
+              description: car.description,
+              delayPerHour: car.delayPerHour,
+              delayPerDay: car.delayPerDay,
+              vehicleNumber: car.vehicleNumber,
+              availability: car.availability,
+              location: car.location,
+              carType: car.carType,
+              fuel: car.fuel,
+              branch: car.branch || {},
+              seats: car.seats,
+              type: car.type,
+              status: car.status,
+              carImage: car.carImage,
+              carDocs: car.carDocs,
+              runningStatus: car.runningStatus,
+            }
+          : null,
       };
     });
+
+    console.timeEnd('🧠 FORMAT BOOKINGS');
+    console.timeEnd('⏱️ TOTAL getAllBookings');
 
     return res.status(200).json({
       message: 'All bookings retrieved successfully',
@@ -527,8 +589,13 @@ export const getAllBookings = async (req, res) => {
     });
 
   } catch (err) {
-    console.error('Error fetching bookings:', err);
-    return res.status(500).json({ message: 'Error fetching bookings' });
+    console.error('❌ Error fetching bookings:', err);
+    console.timeEnd('⏱️ TOTAL getAllBookings');
+
+    return res.status(500).json({
+      message: 'Error fetching bookings',
+      error: err.message,
+    });
   }
 };
 
@@ -538,13 +605,12 @@ export const getTodaysBookings = async (req, res) => {
   try {
     let queryDate;
 
-    // Check if date is provided in the query
     if (req.query.date) {
       const parts = req.query.date.split('/');
 
       if (parts.length === 3) {
         const year = parseInt(parts[0], 10);
-        const month = parseInt(parts[1], 10) - 1; // JavaScript months are 0-based
+        const month = parseInt(parts[1], 10) - 1;
         const day = parseInt(parts[2], 10);
 
         queryDate = new Date(year, month, day);
@@ -556,30 +622,30 @@ export const getTodaysBookings = async (req, res) => {
         return res.status(400).json({ message: 'Invalid date format. Use yyyy/mm/dd' });
       }
     } else {
-      queryDate = new Date(); // Default to today
+      queryDate = new Date();
     }
 
-    // Set the start and end of the day
     const startOfDay = new Date(queryDate.getFullYear(), queryDate.getMonth(), queryDate.getDate());
-    const endOfDay = new Date(queryDate.getFullYear(), queryDate.getMonth(), queryDate.getDate(), 23, 59, 59, 999);
+    const endOfDay = new Date(
+      queryDate.getFullYear(),
+      queryDate.getMonth(),
+      queryDate.getDate(),
+      23,
+      59,
+      59,
+      999
+    );
 
-    // Format for string comparison (YYYY-MM-DD)
-    const dateString = queryDate.toISOString().split('T')[0]; // "2025-11-15"
+    const dateString = queryDate.toISOString().split('T')[0];
 
-    // Fetch the bookings for today
     const bookings = await Booking.find({
       $or: [
-        {
-          createdAt: { $gte: startOfDay, $lte: endOfDay }, // Check if createdAt is today
-        },
-        {
-          // For string dates, compare as strings
-          rentalStartDate: dateString
-        },
-      ]
+        { createdAt: { $gte: startOfDay, $lte: endOfDay } },
+        { rentalStartDate: dateString },
+      ],
     })
-    .populate('userId', 'name email')
-    .populate('carId');
+      .populate('userId', 'name email')
+      .populate('carId');
 
     const formattedBookings = bookings.map((booking) => {
       const car = booking.carId;
@@ -600,6 +666,10 @@ export const getTodaysBookings = async (req, res) => {
         otp: booking.otp,
         deposit: booking.deposit,
         delayedPaymentProof: booking.delayedPaymentProof,
+
+        // ✅ ONLY ADD THIS
+        customerTookCar: booking.customerTookCar,
+
         pickupLocation: car?.location || null,
         deliveryDate: booking.deliveryDate,
         deliveryTime: booking.deliveryTime,
@@ -643,7 +713,11 @@ export const getSingleBooking = async (req, res) => {
 
     const booking = await Booking.findById(bookingId)
       .populate('userId', 'name email mobile documents')
-      .populate('carId');
+      .populate('carId')
+      // ✅ populate replacement cars
+      .populate('carReplacementHistory.oldCarId', 'carName carImage')
+      .populate('carReplacementHistory.newCarId', 'carName carImage')
+      .lean();
 
     if (!booking) {
       return res.status(404).json({ message: 'Booking not found' });
@@ -654,16 +728,20 @@ export const getSingleBooking = async (req, res) => {
 
     const formattedBooking = {
       _id: booking._id,
-      userId: user ? {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        mobile: user.mobile,
-        documents: {
-          aadharCard: user.documents?.aadharCard || null,
-          drivingLicense: user.documents?.drivingLicense || null,
-        },
-      } : null,
+
+      userId: user
+        ? {
+            _id: user._id,
+            name: user.name,
+            email: user.email,
+            mobile: user.mobile,
+            documents: {
+              aadharCard: user.documents?.aadharCard || null,
+              drivingLicense: user.documents?.drivingLicense || null,
+            },
+          }
+        : null,
+
       carId: car?._id || null,
       rentalStartDate: booking.rentalStartDate,
       rentalEndDate: booking.rentalEndDate,
@@ -680,14 +758,17 @@ export const getSingleBooking = async (req, res) => {
       pickupLocation: car?.location || null,
       createdAt: booking.createdAt,
       updatedAt: booking.updatedAt,
+
       returnDetails: Array.isArray(booking.returnDetails) ? booking.returnDetails : [],
       depositeProof: Array.isArray(booking.depositeProof) ? booking.depositeProof : [],
       carImagesBeforePickup: Array.isArray(booking.carImagesBeforePickup) ? booking.carImagesBeforePickup : [],
       carReturnImages: Array.isArray(booking.carReturnImages) ? booking.carReturnImages : [],
+
       depositPDF: booking.depositPDF,
       finalBookingPDF: booking.finalBookingPDF,
       deliveryDate: booking.deliveryDate,
       deliveryTime: booking.deliveryTime,
+
       extensions: Array.isArray(booking.extensions)
         ? booking.extensions.map((ext) => ({
             hours: ext.hours,
@@ -697,29 +778,35 @@ export const getSingleBooking = async (req, res) => {
             extendedAt: ext.extendedAt,
           }))
         : [],
-      car: car ? {
-        _id: car._id,
-        carName: car.carName,
-        model: car.model,
-        year: car.year,
-        pricePerHour: car.pricePerHour,
-        pricePerDay: car.pricePerDay,
-        extendedPrice: car.extendedPrice,
-        delayPerHour: car.delayPerHour,
-        delayPerDay: car.delayPerDay,
-        vehicleNumber: car.vehicleNumber,
-        description: car.description,
-        availabilityStatus: car.availabilityStatus,
-        availability: car.availability,
-        carImage: car.carImage,
-        carDocs: car.carDocs,
-        location: car.location,
-        carType: car.carType,
-        fuel: car.fuel,
-        seats: car.seats,
-        type: car.type,
-        status: car.status,
-      } : null,
+
+      // ✅ ADD THIS (replacement info)
+      carReplacementHistory: booking.carReplacementHistory || null,
+
+      car: car
+        ? {
+            _id: car._id,
+            carName: car.carName,
+            model: car.model,
+            year: car.year,
+            pricePerHour: car.pricePerHour,
+            pricePerDay: car.pricePerDay,
+            extendedPrice: car.extendedPrice,
+            delayPerHour: car.delayPerHour,
+            delayPerDay: car.delayPerDay,
+            vehicleNumber: car.vehicleNumber,
+            description: car.description,
+            availabilityStatus: car.availabilityStatus,
+            availability: car.availability,
+            carImage: car.carImage,
+            carDocs: car.carDocs,
+            location: car.location,
+            carType: car.carType,
+            fuel: car.fuel,
+            seats: car.seats,
+            type: car.type,
+            status: car.status,
+          }
+        : null,
     };
 
     return res.status(200).json({
@@ -741,69 +828,88 @@ const generateReturnOTP = () => {
   return Math.floor(1000 + Math.random() * 9000).toString();
 };
 
+// Generate styled PDF
+// PDF generator
+// FIXED PDF generator
 const generateStyledPDF = async (user, booking) => {
   const fileName = `booking_${booking._id}.pdf`;
   const outputPath = path.join('uploads', fileName);
 
-  // Render EJS HTML
-  const html = await ejs.renderFile(path.join('views', 'booking-pdf.ejs'), {
-    user,
-    booking,
-  });
+  try {
+    // Render EJS HTML
+    const html = await ejs.renderFile(
+      path.join('views', 'booking-pdf.ejs'),
+      { user, booking }
+    );
 
-  // Launch Puppeteer with safe flags
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox']
-  });
+    // Launch Puppeteer (same config as your working function)
+    const browser = await puppeteer.launch({
+      headless: 'new',
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage'
+      ]
+    });
 
-  const page = await browser.newPage();
-  await page.setContent(html, { waitUntil: 'networkidle0' });
+    const page = await browser.newPage();
 
-  await page.pdf({
-    path: outputPath,
-    format: 'A4',
-    printBackground: true
-  });
+    // Load HTML
+    await page.setContent(html, { waitUntil: 'networkidle0' });
 
-  await browser.close();
+    // Generate PDF
+    await page.pdf({
+      path: outputPath,
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '15px', bottom: '15px', left: '15px', right: '15px' }
+    });
 
-  return `/uploads/${fileName}`;
+    await browser.close();
+
+    return `/uploads/${fileName}`;
+
+  } catch (err) {
+    console.error("PDF generation error:", err);
+    throw err;
+  }
 };
-
 
 export const verifyBookingOtp = async (req, res) => {
   try {
     const { bookingId } = req.params;
     const { otp } = req.body;
 
-    if (!otp) {
-      return res.status(400).json({ message: 'OTP is required' });
-    }
+    if (!otp) return res.status(400).json({ message: 'OTP is required' });
 
-const booking = await Booking.findById(bookingId)
-  .populate('userId', 'name email mobile documents')
-  .populate('carId', 'carName'); // ✅ this line adds car details
+    const booking = await Booking.findById(bookingId)
+      .populate('userId', 'name email mobile documents')
+      .populate('carId', 'carName');
 
-    if (!booking) {
-      return res.status(404).json({ message: 'Booking not found' });
-    }
+    if (!booking) return res.status(404).json({ message: 'Booking not found' });
+    if (booking.otp !== otp) return res.status(400).json({ message: 'Invalid OTP' });
 
-    if (booking.otp !== otp) {
-      return res.status(400).json({ message: 'Invalid OTP' });
-    }
-
+    // Update booking quickly
     booking.status = 'active';
-    booking.returnOTP = generateReturnOTP(); // ✅ function to generate return OTP
+    booking.returnOTP = generateReturnOTP();
 
-    const user = booking.userId;
-
-    // ✅ Generate and upload PDF, get URL
-    const pdfUrl = await generateStyledPDF(user, booking);
-
-    booking.depositPDF = pdfUrl; // ✅ Save PDF URL
+    // Generate a **temporary URL** immediately
+    const pdfFileName = `booking_${booking._id}.pdf`;
+    const pdfUrl = `/uploads/${pdfFileName}`;
+    booking.depositPDF = pdfUrl; // assign URL immediately
     await booking.save();
 
+    // Async PDF generation (does not block response)
+    (async () => {
+      try {
+        await generateStyledPDF(booking.userId, booking); // overwrite the file
+        console.log('PDF generated in background:', pdfFileName);
+      } catch (err) {
+        console.error('PDF generation error:', err);
+      }
+    })();
+
+    // Fast response in <2s
     return res.status(200).json({
       message: 'OTP verified successfully. Booking is now active.',
       bookingId: booking._id,
@@ -811,11 +917,14 @@ const booking = await Booking.findById(bookingId)
       returnOTP: booking.returnOTP,
       depositPDF: booking.depositPDF,
     });
+
   } catch (err) {
     console.error('Error verifying OTP:', err);
     return res.status(500).json({ message: 'Server error' });
   }
 };
+
+
 
 export const getActiveBookings = async (req, res) => {
   try {
@@ -1220,11 +1329,9 @@ export const verifyReturnOTP = async (req, res) => {
       return res.status(400).json({ message: 'Return OTP is required' });
     }
 
-    const booking = await Booking.findById(bookingId)
-      .populate('userId', 'name email mobile documents')
-      .populate('carId', 'carName')
-
-
+    // Find booking without populate first
+    const booking = await Booking.findById(bookingId);
+    
     if (!booking) {
       return res.status(404).json({ message: 'Booking not found' });
     }
@@ -1237,33 +1344,71 @@ export const verifyReturnOTP = async (req, res) => {
       return res.status(400).json({ message: 'Invalid return OTP' });
     }
 
-    // Mark booking completed
-    booking.status = 'completed';
-    booking.returnOTP = null;
-
-    // Generate final PDF
-    const pdfUrl = await generateFinalBookingPDF(booking);
-    booking.finalBookingPDF = pdfUrl;
-    await booking.save();
-
-    // Remove booking message from car.bookedStatus
-    const car = booking.carId;
-
-    // Format dates exactly same as in createBooking
-    const formattedStartDate = moment(booking.rentalStartDate).format("DD MMM YYYY");
-    const formattedEndDate = moment(booking.rentalEndDate).format("DD MMM YYYY");
-
-    const messageToRemove = `📅 Booked from ${formattedStartDate} (${booking.from}) to ${formattedEndDate} (${booking.to})`;
-
-    if (Array.isArray(car.bookedStatus)) {
-      car.bookedStatus = car.bookedStatus.filter(msg => msg !== messageToRemove);
-      await car.save();
+    // Find the car separately
+    const car = await Car.findById(booking.carId);
+    
+    if (!car) {
+      return res.status(404).json({ message: 'Car not found' });
     }
 
+    // Format dates
+    const formattedStartDate = moment(booking.rentalStartDate).format("DD MMM YYYY");
+    const formattedEndDate = moment(booking.rentalEndDate).format("DD MMM YYYY");
+    
+    const messageToRemove = `📅 Booked from ${formattedStartDate} (${booking.from}) to ${formattedEndDate} (${booking.to})`;
+
+    console.log('Searching for message:', messageToRemove);
+    console.log('Current bookedStatus:', car.bookedStatus);
+
+    // More flexible removal - check for partial match
+    if (Array.isArray(car.bookedStatus)) {
+      const originalLength = car.bookedStatus.length;
+      
+      car.bookedStatus = car.bookedStatus.filter(msg => {
+        const cleanMsg = msg.trim();
+        const cleanToRemove = messageToRemove.trim();
+        
+        // Check if message contains the booking details (partial match)
+        const hasStartDate = cleanMsg.includes(formattedStartDate);
+        const hasEndDate = cleanMsg.includes(formattedEndDate);
+        const hasFromTime = cleanMsg.includes(booking.from);
+        const hasToTime = cleanMsg.includes(booking.to);
+        
+        // If all key components match, remove it
+        if (hasStartDate && hasEndDate && hasFromTime && hasToTime) {
+          return false; // Remove this message
+        }
+        return true; // Keep this message
+      });
+      
+      console.log(`Removed ${originalLength - car.bookedStatus.length} message(s)`);
+      console.log('Updated bookedStatus:', car.bookedStatus);
+    }
+
+    // Update car status
+    car.runningStatus = "Available";
+    await car.save();
+
+    // Update booking
+    booking.status = 'completed';
+    booking.returnOTP = null;
+    
+    // Populate user and car details before generating the PDF
+    const populatedBooking = await Booking.findById(bookingId)
+      .populate('userId', 'name email mobile documents')  // Populate user details here
+      .populate('carId', 'carName');  // Populate car details here
+
+    // Generate PDF using populated data
+    const pdfUrl = await generateFinalBookingPDF(populatedBooking);  // Pass populatedBooking here
+    booking.finalBookingPDF = pdfUrl;
+    
+    await booking.save();
+
+    // Send the populated booking details in response
     return res.status(200).json({
       message: 'Return OTP verified, booking completed successfully',
       finalBookingPDF: pdfUrl,
-      booking,
+      booking: populatedBooking,  // Send the populated booking object
     });
 
   } catch (err) {
@@ -1271,6 +1416,7 @@ export const verifyReturnOTP = async (req, res) => {
     return res.status(500).json({ message: 'Server error', error: err.message });
   }
 };
+
 
 
 async function generateFinalBookingPDF(booking) {
@@ -1690,6 +1836,138 @@ export const uploadUserDocumentsByStaff = async (req, res) => {
 };
 
 
+
+export const updateUserDocumentsByStaff = async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const hasAadhar = req.files?.aadharCard;
+    const hasLicense = req.files?.drivingLicense;
+
+    if (!hasAadhar && !hasLicense) {
+      return res.status(400).json({
+        message: "Please upload at least one document to update.",
+      });
+    }
+
+    const uploadedDocs = {};
+    const userName = user.name?.toLowerCase().trim() || "";
+
+    // 🔁 helper for OCR validation (same logic)
+    const validateDocument = (text, regexPattern, docType) => {
+      const regex = new RegExp(regexPattern);
+      let status = "pending";
+      let message = "";
+
+      if (!text) {
+        message = `${docType} could not be read by OCR.`;
+      } else if (regex.test(text)) {
+        if (text.toLowerCase().includes(userName)) {
+          status = "verified";
+          message = `${docType} verified successfully.`;
+        } else {
+          status = "rejected";
+          message = `${docType} number valid but name mismatch.`;
+        }
+      } else {
+        status = "rejected";
+        message = `${docType} format invalid or not detected.`;
+      }
+
+      return { status, message };
+    };
+
+    // 🔄 Update Aadhaar
+    if (hasAadhar) {
+      const upload = await cloudinary.uploader.upload(
+        hasAadhar.tempFilePath,
+        { folder: "user_documents/aadhar" }
+      );
+
+      const tempPath = path.join(
+        "./tmp",
+        `aadhar_update_${Date.now()}${path.extname(upload.secure_url)}`
+      );
+
+      await downloadFile(upload.secure_url, tempPath);
+      const text = await ocrSpace(tempPath);
+      fs.unlink(tempPath, () => {});
+
+      const regex = "\\b\\d{4}\\s?\\d{4}\\s?\\d{4}\\b";
+      const { status, message } = validateDocument(text, regex, "Aadhar");
+
+      uploadedDocs.aadharCard = {
+        url: upload.secure_url,
+        uploadedAt: new Date(),
+        status,
+        message,
+        extractedText: text || "",
+        regexUsed: regex,
+        updatedBy: "staff",
+      };
+    }
+
+    // 🔄 Update Driving License
+    if (hasLicense) {
+      const upload = await cloudinary.uploader.upload(
+        hasLicense.tempFilePath,
+        { folder: "user_documents/license" }
+      );
+
+      const tempPath = path.join(
+        "./tmp",
+        `license_update_${Date.now()}${path.extname(upload.secure_url)}`
+      );
+
+      await downloadFile(upload.secure_url, tempPath);
+      const text = await ocrSpace(tempPath);
+      fs.unlink(tempPath, () => {});
+
+      const regex = "([A-Z]{2}[- ]?\\d{2}[- ]?\\d{11}|\\b\\d{16}\\b)";
+      const { status, message } = validateDocument(text, regex, "Driving License");
+
+      uploadedDocs.drivingLicense = {
+        url: upload.secure_url,
+        uploadedAt: new Date(),
+        status,
+        message,
+        extractedText: text || "",
+        regexUsed: regex,
+        updatedBy: "staff",
+      };
+    }
+
+    // ✅ Safe merge (overwrite only updated docs)
+    user.documents = {
+      ...user.documents,
+      ...(uploadedDocs.aadharCard && { aadharCard: uploadedDocs.aadharCard }),
+      ...(uploadedDocs.drivingLicense && {
+        drivingLicense: uploadedDocs.drivingLicense,
+      }),
+    };
+
+    await user.save();
+
+    return res.status(200).json({
+      message: "Documents updated successfully by staff 🔁",
+      documents: user.documents,
+    });
+
+  } catch (error) {
+    console.error("🛑 Update error:", error);
+    return res.status(500).json({
+      message: "Error updating documents ❌",
+      error: error.message,
+    });
+  }
+};
+
+
 export const uploadDelayedPaymentProof = async (req, res) => {
   try {
     const { bookingId } = req.params;
@@ -1738,5 +2016,356 @@ export const uploadDelayedPaymentProof = async (req, res) => {
 
 
 
+export const uploadCustomerTookCarDetails = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const { name, mobile } = req.body;
+
+    if (!bookingId) {
+      return res.status(400).json({ message: 'Booking ID is required' });
+    }
+
+    if (!name || !mobile) {
+      return res.status(400).json({ message: 'Name and mobile are required' });
+    }
+
+    if (!req.files || !req.files.customerImage) {
+      return res.status(400).json({ message: 'Customer image is required' });
+    }
+
+    const booking = await Booking.findById(bookingId);
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    const imageFile = req.files.customerImage;
+
+    // Upload image to Cloudinary
+    const result = await cloudinary.uploader.upload(
+      imageFile.tempFilePath,
+      { folder: 'customer-took-car' }
+    );
+
+    // Add data to booking
+    booking.customerTookCar = {
+      name,
+      mobile,
+      image: result.secure_url,
+      uploadedAt: new Date(),
+    };
+
+    await booking.save();
+
+    return res.status(200).json({
+      message: 'Customer took car details uploaded successfully',
+      customerTookCar: booking.customerTookCar,
+    });
+
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      message: 'Error uploading customer took car details',
+      error: error.message,
+    });
+  }
+};
 
 
+
+export const updateStaffPaymentStatus = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const { staffPaymentStatus } = req.body;
+
+    // 1️⃣ Validate input
+    if (!bookingId || !staffPaymentStatus) {
+      return res.status(400).json({ message: "bookingId and staffPaymentStatus are required" });
+    }
+
+    if (!['pending', 'paid'].includes(staffPaymentStatus)) {
+      return res.status(400).json({ message: "staffPaymentStatus must be either 'pending' or 'paid'" });
+    }
+
+    // 2️⃣ Fetch the booking
+    const booking = await Booking.findById(bookingId);
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+
+    // 3️⃣ Check if there is a car replacement history
+    if (!booking.carReplacementHistory || booking.carReplacementHistory.length === 0) {
+      return res.status(400).json({ message: "No car replacement found for this booking" });
+    }
+
+    // 4️⃣ Find the most recent car replacement (or specify which one if needed)
+    const replacementToUpdate = booking.carReplacementHistory[booking.carReplacementHistory.length - 1]; // Example: Get the latest replacement
+
+    // If you need to update a specific replacement, you can find it by some criteria (e.g., by oldCarId, replacedAt, etc.)
+
+    // 5️⃣ Update the staff payment status for the selected replacement
+    replacementToUpdate.staffPaymentStatus = staffPaymentStatus;
+
+    // 6️⃣ Save the updated booking
+    await booking.save();
+
+    // 7️⃣ Return success response
+    return res.status(200).json({
+      message: `Staff payment status updated to '${staffPaymentStatus}' successfully`,
+      booking,
+    });
+
+  } catch (err) {
+    console.error("Error updating staff payment status:", err);
+    return res.status(500).json({ message: "Server error", error: err.message });
+  }
+};
+
+
+
+export const removeCarImagesFromCompletedBookings = async (req, res) => {
+  try {
+    // Find bookings where status is 'completed'
+    const bookings = await Booking.find({ status: 'completed' });
+
+    // If no completed bookings are found
+    if (bookings.length === 0) {
+      return res.status(404).json({
+        message: 'No completed bookings found',
+      });
+    }
+
+    // Initialize arrays to log deleted booking info and cloudinary deletions
+    const deletedBookings = [];
+    const cloudinaryDeletions = [];
+
+    // Loop through the bookings and remove the carImagesBeforePickup and carReturnImages fields
+    const updatePromises = bookings.map(async (booking) => {
+      // Log booking info before deletion (for reference)
+      deletedBookings.push({
+        bookingId: booking._id,
+        carId: booking.carId._id,
+        carName: booking.carId.carName,
+        userId: booking.userId._id,
+      });
+
+      let deletedImagesForBooking = {
+        bookingId: booking._id,
+        deletedImages: [],
+      };
+
+      // Remove images from Cloudinary for carImagesBeforePickup
+      if (booking.carImagesBeforePickup && booking.carImagesBeforePickup.length > 0) {
+        console.log(`🗑 Deleting carImagesBeforePickup for booking ${booking._id}`);
+        
+        for (const image of booking.carImagesBeforePickup) {
+          const publicId = image.url.split('/').pop().split('.')[0];  // Extract the public ID from URL
+          try {
+            // Delete image from Cloudinary
+            await cloudinary.uploader.destroy(publicId);
+            console.log(`🗑 Cloudinary image deleted: ${image.url}`);
+            deletedImagesForBooking.deletedImages.push({
+              imageUrl: image.url,
+              cloudinaryStatus: 'deleted',
+            });
+          } catch (err) {
+            console.error(`❌ Error deleting image from Cloudinary: ${image.url}`);
+            deletedImagesForBooking.deletedImages.push({
+              imageUrl: image.url,
+              cloudinaryStatus: 'failed',
+            });
+          }
+        }
+        
+        // Remove carImagesBeforePickup from the booking
+        booking.carImagesBeforePickup = [];
+      }
+
+      // Remove images from Cloudinary for carReturnImages
+      if (booking.carReturnImages && booking.carReturnImages.length > 0) {
+        console.log(`🗑 Deleting carReturnImages for booking ${booking._id}`);
+        
+        for (const image of booking.carReturnImages) {
+          const publicId = image.url.split('/').pop().split('.')[0];  // Extract the public ID from URL
+          try {
+            // Delete image from Cloudinary
+            await cloudinary.uploader.destroy(publicId);
+            console.log(`🗑 Cloudinary image deleted: ${image.url}`);
+            deletedImagesForBooking.deletedImages.push({
+              imageUrl: image.url,
+              cloudinaryStatus: 'deleted',
+            });
+          } catch (err) {
+            console.error(`❌ Error deleting image from Cloudinary: ${image.url}`);
+            deletedImagesForBooking.deletedImages.push({
+              imageUrl: image.url,
+              cloudinaryStatus: 'failed',
+            });
+          }
+        }
+        
+        // Remove carReturnImages from the booking
+        booking.carReturnImages = [];
+      }
+
+      // Save the updated booking and return the promise
+      return booking.save().then(() => {
+        cloudinaryDeletions.push(deletedImagesForBooking);
+      });
+    });
+
+    // Wait for all updates to finish
+    await Promise.all(updatePromises);
+
+    // Prepare Cloudinary deletion status for success message
+    let cloudinarySuccessMessage = 'Car images removed from completed bookings successfully.\n\nCloudinary Deletion Status:\n';
+    
+    cloudinaryDeletions.forEach(deletion => {
+      cloudinarySuccessMessage += `Booking ${deletion.bookingId}:\n`;
+      deletion.deletedImages.forEach(image => {
+        cloudinarySuccessMessage += `  - Image URL: ${image.imageUrl}, Status: ${image.cloudinaryStatus}\n`;
+      });
+    });
+
+    // Log each deleted booking and Cloudinary image removal
+    deletedBookings.forEach((deletedBooking) => {
+      console.log(`Removed images from Booking ID: ${deletedBooking.bookingId}`);
+      console.log(`Car ID: ${deletedBooking.carId} - Car Name: ${deletedBooking.carName}`);
+      console.log(`User ID: ${deletedBooking.userId}`);
+    });
+
+    // Send a fast response with Cloudinary deletion status
+    return res.status(200).json({
+      message: cloudinarySuccessMessage,
+      deletedBookingsCount: deletedBookings.length,
+      cloudinaryDeletions: cloudinaryDeletions,
+    });
+
+  } catch (err) {
+    console.error('Error removing car images from completed bookings:', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+
+
+export const getcommonUserBookings = async (req, res) => {
+  try {
+    // =========================
+    // 1️⃣ CAR WASH BOOKINGS
+    // =========================
+    const carWashBookings = await CarWashBooking.find()
+      .populate("userId", "name email mobile")
+      .lean();
+
+    const formattedCarWashBookings = carWashBookings.map(b => ({
+      bookingType: "Car Wash",
+      bookingId: b._id,
+      userId: b.userId || null, // ✅ FIXED
+      carWashName: b.carWash?.name || "",
+      carWashImage: b.carWash?.image || "",
+      location: b.location,
+      bookingDate: b.bookingDate,
+      modeOfService: b.modeOfService,
+      total: b.total,
+      advancePaid: b.advancePaid,
+      paymentStatus: b.paymentStatus,
+      bookingStatus: b.bookingStatus || "confirmed",
+      pickupDate: b.pickupDate || null,
+      pickupTime: b.pickupTime || null
+    }));
+
+    // =========================
+    // 2️⃣ CAR RENTAL BOOKINGS
+    // =========================
+    const commonBookings = await CommonBooking.find()
+      .populate("userId", "name email mobile")
+      .lean();
+
+    const formattedCommonBookings = commonBookings.map(b => ({
+      bookingType: "Car Rental",
+      bookingId: b._id,
+      userId: b.userId || null, // ✅ FIXED
+      categoryName: b.carRentalCategoryName || "",
+      categoryImage: b.carRentalCategoryImage || "",
+      vehicleType: b.vehicleType,
+      startDate: b.startDate,
+      endDate: b.endDate,
+      advancePaid: b.advancePaid,
+      transactionId: b.transactionId || null,
+      paymentStatus: b.paymentStatus,
+      bookingStatus: b.bookingStatus || "confirmed"
+    }));
+
+    // =========================
+    // 3️⃣ CAR DECOR BOOKINGS
+    // =========================
+    const carDecorBookings = await CarDecorBooking.find()
+      .populate("userId", "name email mobile")
+      .lean();
+
+    const formattedCarDecorBookings = carDecorBookings.map(b => ({
+      bookingType: "Car Decor",
+      bookingId: b._id,
+      userId: b.userId || null, // ✅ FIXED
+      productName: b.cardecorProduct?.name || "",
+      productImage: b.cardecorProduct?.image || "",
+      location: b.location,
+      bookingDate: b.bookingDate,
+      advancePaid: b.advancePaid,
+      transactionId: b.transactionId || null,
+      paymentStatus: b.paymentStatus,
+      bookingStatus: b.bookingStatus || "confirmed",
+      type: b.type || "carDecor"
+    }));
+
+    // =========================
+    // 4️⃣ CAR SERVICE BOOKINGS
+    // =========================
+    const serviceBookings = await ServiceBooking.find()
+      .populate("userId", "name email mobile")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    for (let booking of serviceBookings) {
+      if (booking.carServiceId) {
+        const service = await ServiceName.findById(booking.carServiceId).lean();
+        booking.carServiceId = {
+          _id: booking.carServiceId,
+          serviceName: service?.serviceName || null,
+          image: service?.image?.url || null
+        };
+      } else {
+        booking.carServiceId = {
+          _id: null,
+          serviceName: null,
+          image: null
+        };
+      }
+
+      booking.bookingType = "Car Service";
+      // userId already correct here ✅
+    }
+
+    // =========================
+    // 🔗 MERGE ALL BOOKINGS
+    // =========================
+    const allBookings = [
+      ...formattedCarWashBookings,
+      ...formattedCommonBookings,
+      ...formattedCarDecorBookings,
+      ...serviceBookings
+    ];
+
+    return res.status(200).json({
+      success: true,
+      message: "Bookings retrieved successfully",
+      bookings: allBookings
+    });
+
+  } catch (error) {
+    console.error("Error fetching bookings:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};

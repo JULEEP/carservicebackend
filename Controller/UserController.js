@@ -12,6 +12,21 @@ import cron from "node-cron";
 import nodemailer from 'nodemailer';
 import moment from "moment"; // at top
 import twilio from "twilio";
+import CarService from '../Models/CarService.js';
+import Category from '../Models/Category.js';
+import ServiceBooking from '../Models/ServiceBooking.js';
+import UserCar from '../Models/UserCar.js';
+import ServiceCar from '../Models/ServiceCar.js';
+import ServicePlan from '../Models/ServicePlan.js';
+import ServiceName from '../Models/ServiceName.js';
+import Cart from '../Models/Cart.js';
+import Package from '../Models/Package.js';
+import CarWash from '../Models/CarWash.js';
+import CarWashBooking from '../Models/CarWashBooking.js';
+import CommonBooking from '../Models/CommonBooking.js';
+import CarRentalCategory from '../Models/CarRentalCategory.js';
+import CardecorProduct from '../Models/CardecorProduct.js';
+import CarDecorBooking from '../Models/CarDecorBooking.js';
 
 
 
@@ -1928,3 +1943,1160 @@ export const resendOtp = async (req, res) => {
     return res.status(500).json({ error: "Internal server error" });
   }
 };
+
+
+
+// GET ALL SERVICE BOOKINGS
+export const getAllServiceBookings = async (req, res) => {
+  try {
+    const { status } = req.query; // optional status filter
+    let filter = {};
+    if (status) {
+      filter.status = status;
+    }
+
+    // Fetch bookings with user and car service details
+    const bookings = await ServiceBooking.find(filter)
+      .populate("userId", "name email phone")      // populate user details
+      .populate("categoryId", "categoryName")      // category info
+      .populate("subCategoryId", "name")          // subcategory name
+      .populate("carServiceId", "carBrand carName variants fuels services schedule"); // car service info
+
+    res.status(200).json({
+      success: true,
+      count: bookings.length,
+      data: bookings
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch service bookings",
+      error: error.message
+    });
+  }
+};
+
+
+
+// Create UserCar
+export const createUserCar = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { carId, registrationNumber, fuelType, variant, seater } = req.body;  // Removed body from here
+
+    // Check if the user exists
+    const user = await User.findById(userId);
+    if (!user)
+      return res.status(404).json({ message: "User not found", isSuccessfull: false });
+
+    // Check if the service car exists and populate the brand details
+    const car = await ServiceCar.findById(carId).populate("brandId", "name body"); // Added `body` to be populated from ServiceCar
+    if (!car)
+      return res.status(404).json({ message: "Service car not found", isSuccessfull: false });
+
+    // Create a new UserCar document with the added fields
+    const userCar = new UserCar({
+      userId,
+      carId,
+      brandId: car.brandId?._id,
+      brandName: car.brandId?.name,
+      registrationNumber,
+      fuelType,
+      variant,
+      seater,  // Added 'seater' as a string
+      body: car.body,  // Auto-populate 'body' from the service car
+    });
+
+    // Save the new UserCar
+    const savedCar = await userCar.save();
+
+    // Add the saved car to the user's myCars array and set it as the current car
+    user.myCars.push(savedCar._id);
+    user.currentCar = savedCar._id;
+
+    await user.save();
+
+    // Send the success response
+    res.status(201).json({
+      message: "Car added successfully & set as current car",
+      isSuccessfull: true,
+      userCar: savedCar,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      message: "Server error",
+      error: error.message,
+      isSuccessfull: false
+    });
+  }
+};
+
+
+
+// Get My Cars
+export const getMyCars = async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const user = await User.findById(userId).populate({
+      path: "myCars",
+      options: { sort: { createdAt: -1 } }, // ✅ Latest first
+      populate: { 
+        path: "carId", 
+        select: "name image brandId", 
+        populate: { path: "brandId", select: "name" } 
+      },
+    });
+
+    if (!user) 
+      return res.status(404).json({ message: "User not found", isSuccessfull: false });
+
+    res.status(200).json({
+      message: "User cars fetched successfully",
+      isSuccessfull: true,
+      myCars: user.myCars,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message, isSuccessfull: false });
+  }
+};
+
+
+
+
+// Edit User Car
+export const editUserCar = async (req, res) => {
+  try {
+    const { userId, userCarId } = req.params;
+    const { carId, registrationNumber, fuelType, variant } = req.body;
+
+    const user = await User.findById(userId);
+    if (!user) return res.status(404).json({ message: "User not found", isSuccessfull: false });
+
+    const userCar = await UserCar.findById(userCarId);
+    if (!userCar) return res.status(404).json({ message: "User car not found", isSuccessfull: false });
+
+    if (userCar.userId.toString() !== userId) {
+      return res.status(403).json({ message: "Not authorized", isSuccessfull: false });
+    }
+
+    if (carId) {
+      const car = await ServiceCar.findById(carId).populate("brandId", "name");
+      if (!car) return res.status(404).json({ message: "Service car not found", isSuccessfull: false });
+      userCar.carId = car._id;
+      userCar.brandId = car.brandId?._id;
+      userCar.brandName = car.brandId?.name;
+    }
+
+    if (registrationNumber) userCar.registrationNumber = registrationNumber;
+    if (fuelType) userCar.fuelType = fuelType;
+    if (variant) userCar.variant = variant;
+
+    await userCar.save();
+
+    res.status(200).json({
+      message: "User car updated successfully",
+      isSuccessfull: true,
+      userCar,
+    });
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message, isSuccessfull: false });
+  }
+};
+
+// Delete User Car
+export const deleteUserCar = async (req, res) => {
+  try {
+    const { userId, userCarId } = req.params;
+
+    const user = await User.findById(userId);
+    if (!user) return res.status(404).json({ message: "User not found", isSuccessfull: false });
+
+    const userCar = await UserCar.findById(userCarId);
+    if (!userCar) return res.status(404).json({ message: "User car not found", isSuccessfull: false });
+
+    if (userCar.userId.toString() !== userId) {
+      return res.status(403).json({ message: "Not authorized", isSuccessfull: false });
+    }
+
+    // Remove car from user's myCars array
+    user.myCars = user.myCars.filter(id => id.toString() !== userCarId);
+    await user.save();
+
+    // Delete the car document
+    await UserCar.findByIdAndDelete(userCarId);
+
+    res.status(200).json({
+      message: "User car deleted successfully",
+      isSuccessfull: true,
+    });
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message, isSuccessfull: false });
+  }
+};
+
+
+export const getMyCurrentServiceCar = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { serviceId } = req.query; // changed from serviceType to serviceId
+
+    // 1. Fetch user with populated currentCar
+    const user = await User.findById(userId)
+      .populate({
+        path: "currentCar",
+        populate: {
+          path: "carId",
+          select: "name image brandId",
+          populate: { path: "brandId", select: "name" }
+        }
+      });
+
+    if (!user || !user.currentCar)
+      return res.status(404).json({
+        message: "Current car not set for this user",
+        isSuccessfull: false,
+      });
+
+    const current = user.currentCar;
+
+    let plans = [];
+    if (serviceId && mongoose.Types.ObjectId.isValid(serviceId)) {
+      // 2. Extract necessary matching fields
+      const brandId = current.carId.brandId._id;
+      const modelId = current.carId._id;
+      const fuelType = current.fuelType;
+      const variant = current.variant; // optional
+
+      // 3. Find service plans only if serviceId is provided
+      plans = await ServicePlan.find({
+        serviceId,
+        brandId,
+        modelId,
+        fuelType,
+        // variant: variant, // uncomment if variant-based filtering is needed
+      });
+    }
+
+    // 4. Respond — always include currentCar
+    res.status(200).json({
+      message: "Current service car fetched successfully",
+      isSuccessfull: true,
+      currentCar: current,  // always included
+      plans: plans || [],   // empty if no serviceId or no match
+    });
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      message: "Server error",
+      error: error.message,
+      isSuccessfull: false,
+    });
+  }
+};
+
+
+
+
+
+
+
+// Set a Car as Current Service Car
+// Set Current Service Car
+export const setMyCurrentServiceCar = async (req, res) => {
+  try {
+    const { userId, carId } = req.body;
+
+    // Check user exists
+    const user = await User.findById(userId);
+    if (!user)
+      return res.status(404).json({
+        message: "User not found",
+        isSuccessfull: false,
+      });
+
+    // Check that car belongs to user
+    const isMyCar = user.myCars.some(id => id.toString() === carId.toString());
+    if (!isMyCar)
+      return res.status(400).json({
+        message: "This car does not belong to the user",
+        isSuccessfull: false,
+      });
+
+    // Update currentCar field
+    user.currentCar = carId;
+    await user.save();
+
+    res.status(200).json({
+      message: "Current service car updated successfully",
+      isSuccessfull: true,
+      currentCar: carId,
+    });
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      message: "Server error",
+      error: error.message,
+      isSuccessfull: false,
+    });
+  }
+};
+
+
+
+export const createServiceBooking = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const {
+      bookingDate,
+      note,
+      address,
+      lat,
+      lng,
+      modeOfService,
+      modeOfPayment,
+      transactionId,
+      pickupDate,
+      pickupTime,
+      carServiceId, // <-- payload same, just schema change
+      carBrand,
+      carName,
+      model,
+      modification,
+    } = req.body;
+
+    // 1️⃣ Validate carServiceId exists in ServiceName collection (instead of CarService)
+    const service = await ServiceName.findById(carServiceId);
+    if (!service) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid carServiceId. Service not found in ServiceName schema.",
+      });
+    }
+
+    // 2️⃣ Proof Images handling (Cloudinary)
+    let proofImages = [];
+    if (req.files && req.files.proofImages) {
+      let proofImageFiles = req.files.proofImages;
+      if (!Array.isArray(proofImageFiles)) proofImageFiles = [proofImageFiles];
+
+      for (let file of proofImageFiles) {
+        const uploadResult = await cloudinary.uploader.upload(file.tempFilePath, {
+          folder: "service-booking-proof-images",
+        });
+        proofImages.push(uploadResult.secure_url);
+      }
+    }
+
+    // 3️⃣ Payment logic (Razorpay)
+    let paymentStatus = "pending";
+    if (modeOfPayment === "online") {
+      if (!transactionId) {
+        return res.status(400).json({
+          success: false,
+          message: "Razorpay paymentId (transactionId) is required",
+        });
+      }
+
+      const payment = await razorpay.payments.fetch(transactionId);
+      if (!payment) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid Razorpay payment",
+        });
+      }
+
+      if (payment.status === "authorized") {
+        try {
+          await razorpay.payments.capture(transactionId, payment.amount, payment.currency);
+          paymentStatus = "paid";
+        } catch (err) {
+          return res.status(400).json({
+            success: false,
+            message: "Failed to capture payment",
+            error: err.message,
+          });
+        }
+      } else if (payment.status === "captured") {
+        paymentStatus = "paid";
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: "Payment not captured",
+        });
+      }
+    }
+
+    // 4️⃣ Pickup logic
+    let isPickup = false;
+    let pickupData = {};
+    if (modeOfService === "pickup") {
+      isPickup = true;
+      pickupData = {
+        pickupDate,
+        pickupTime,
+        pickupStatus: "pending",
+      };
+    }
+
+    // 5️⃣ Combine location
+    const location = { address, lat, lng };
+
+    // 6️⃣ Create booking
+    const newBooking = new ServiceBooking({
+      userId,
+      carServiceId, // <-- payload unchanged
+      carBrand,
+      carName,
+      model,
+      modification,
+      bookingDate,
+      note,
+      location,
+      modeOfService,
+      isPickup,
+      ...pickupData,
+      modeOfPayment,
+      transactionId: transactionId || null,
+      paymentStatus,
+      proofImages,
+    });
+
+    await newBooking.save();
+
+    // 7️⃣ Populate booking for response
+    const populatedBooking = await ServiceBooking.findById(newBooking._id)
+      .populate("userId", "name mobile email")
+      .populate("carServiceId", "serviceName description"); // <-- populate from ServiceName schema
+
+    return res.status(201).json({
+      success: true,
+      message: "Service booking created successfully",
+      booking: populatedBooking,
+    });
+  } catch (error) {
+    console.error("Create booking error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message,
+    });
+  }
+};
+
+
+// Get All My Service Bookings
+export const getMyServiceBookings = async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        message: "userId param is required",
+      });
+    }
+
+    // Check if user exists
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    // Fetch bookings without populating carServiceId
+    let bookings = await ServiceBooking.find({ userId })
+      .populate("userId", "name email mobile")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    // Fetch serviceName data separately and map to bookings
+    for (let booking of bookings) {
+      if (booking.carServiceId) {
+        const service = await ServiceName.findById(booking.carServiceId).lean();
+        booking.carServiceId = {
+          _id: booking.carServiceId, // Original ObjectId
+          serviceName: service?.serviceName || null,
+          image: service?.image?.url || null,
+        };
+      } else {
+        booking.carServiceId = {
+          _id: null,
+          serviceName: null,
+          image: null,
+        };
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      totalBookings: bookings.length,
+      bookings,
+    });
+  } catch (error) {
+    console.error("Error fetching user bookings:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message,
+    });
+  }
+};
+export const addToCart = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { packageId } = req.body;
+
+    if (!packageId) {
+      return res.status(400).json({
+        success: false,
+        message: "packageId is required",
+      });
+    }
+
+    // 1️⃣ Get full package
+    const packageObj = await Package.findById(packageId);
+    if (!packageObj) {
+      return res.status(404).json({
+        success: false,
+        message: "Package not found",
+      });
+    }
+
+    // 2️⃣ Prepare package data (WITH carId)
+    const packageData = {
+      packageId: packageObj._id,
+      carId: packageObj.carId, // ✅ STORED
+      packageName: packageObj.packageName,
+      serviceId: packageObj.serviceId,
+      subServiceId: packageObj.subServiceId,
+      price: packageObj.price,
+      offerPrice: packageObj.offerPrice,
+      image: packageObj.image,
+      ratings: packageObj.ratings,
+      benefits: packageObj.benefits,
+    };
+
+    // 3️⃣ Find cart
+    let cart = await Cart.findOne({ userId });
+
+    if (!cart) {
+      cart = new Cart({
+        userId,
+        packages: [packageData],
+      });
+    } else {
+      // ❌ prevent duplicate package
+      const exists = cart.packages.find(
+        (p) => p.packageId.toString() === packageId
+      );
+      if (exists) {
+        return res.status(400).json({
+          success: false,
+          message: "Package already in cart",
+        });
+      }
+
+      cart.packages.push(packageData);
+    }
+
+    // 4️⃣ Calculate totals
+    cart.subTotal = cart.packages.reduce(
+      (sum, p) => sum + (p.offerPrice || p.price),
+      0
+    );
+    cart.total = cart.subTotal;
+
+    await cart.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Package added to cart",
+      cart,
+    });
+  } catch (error) {
+    console.error("Add to cart error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message,
+    });
+  }
+};
+
+
+
+export const getCart = async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const cart = await Cart.findOne({ userId });
+
+    if (!cart || cart.packages.length === 0) {
+      return res.status(200).json({
+        success: true,
+        message: "Your cart is empty 🛒",
+        cart: { packages: [], subTotal: 0, total: 0 },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      cart,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message,
+    });
+  }
+};
+
+
+export const removeFromCart = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { packageId } = req.body;
+
+    if (!packageId) {
+      return res.status(400).json({ success: false, message: "packageId is required" });
+    }
+
+    // Find the user's cart
+    const cart = await Cart.findOne({ userId });
+
+    if (!cart || cart.packages.length === 0) {
+      return res.status(200).json({
+        success: true,
+        message: "Your cart is already empty 🛒",
+        cart: { packages: [], subTotal: 0, total: 0 },
+      });
+    }
+
+    // Check if package exists in cart
+    const packageIndex = cart.packages.findIndex(
+      (p) => p.packageId.toString() === packageId
+    );
+
+    if (packageIndex === -1) {
+      return res.status(404).json({
+        success: false,
+        message: "Package not found in your cart",
+      });
+    }
+
+    // Remove package
+    cart.packages.splice(packageIndex, 1);
+
+    // Recalculate totals
+    cart.subTotal = cart.packages.reduce((sum, p) => sum + (p.offerPrice || p.price), 0);
+    cart.total = cart.subTotal;
+
+    await cart.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Package removed from cart",
+      cart,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message,
+    });
+  }
+};
+
+
+
+// Controller to get all car washes based on current car's seater capacity
+export const getCarWashesByUser = async (req, res) => {
+  try {
+    const { userId } = req.params; // Getting userId from the request params
+
+    // Step 1: Find the user by userId
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found", isSuccessfull: false });
+    }
+
+    // Step 2: Get the user's current car using the `currentCar` field
+    const userCar = await UserCar.findById(user.currentCar); // Assuming currentCar is an ObjectId
+    if (!userCar) {
+      return res.status(404).json({ message: "User's current car not found", isSuccessfull: false });
+    }
+
+    // Step 3: Check the seater capacity of the current car
+    const carSeater = userCar.seater; // Assuming `seater` is a field in the UserCar schema, like "4 Seater", "5 Seater", etc.
+
+    // Step 4: Get all car washes and filter by seater capacity
+    const carWashes = await CarWash.find();
+    if (carWashes.length === 0) {
+      return res.status(404).json({ message: "No car washes found", isSuccessfull: false });
+    }
+
+    // Step 5: Filter car washes based on the seater of the current car
+    const matchingCarWashes = carWashes.filter((wash) => wash.seater === carSeater);
+
+    if (matchingCarWashes.length === 0) {
+      return res.status(404).json({ message: "No matching car washes for this seater", isSuccessfull: false });
+    }
+
+    // Step 6: Return the matching car washes
+    return res.status(200).json({
+      message: "Matching car washes found",
+      isSuccessfull: true,
+      carWashes: matchingCarWashes,
+    });
+
+  } catch (error) {
+    console.error("Error in getCarWashesByUser:", error);
+    return res.status(500).json({
+      message: "Server error",
+      error: error.message,
+      isSuccessfull: false,
+    });
+  }
+};
+
+
+
+// Controller to create a car wash booking with full car details
+export const createCarWashBooking = async (req, res) => {
+  try {
+    const {
+      userId,
+      carWashId,
+      location,
+      bookingDate,
+      note,
+      modeOfPayment,
+      transactionId,
+      modeOfService,
+      isPickup,
+      pickupDate,
+      pickupTime,
+      type,
+      advancePaid // ✅ new field
+    } = req.body;
+
+  
+
+    const carWash = await CarWash.findById(carWashId);
+    if (!carWash) return res.status(404).json({ message: "Car Wash not found" });
+
+    // Use advancePaid as total
+    const total = advancePaid || 0;
+
+    // Razorpay payment logic
+    let paymentStatus = "pending";
+    if (modeOfPayment === "online" && transactionId) {
+      const payment = await razorpay.payments.fetch(transactionId);
+      if (!payment) return res.status(400).json({ message: "Invalid Razorpay payment" });
+
+      if (payment.status === "authorized") {
+        await razorpay.payments.capture(transactionId, payment.amount, payment.currency);
+        paymentStatus = "paid";
+      } else if (payment.status === "captured") {
+        paymentStatus = "paid";
+      } else {
+        return res.status(400).json({
+          message: "Payment not captured",
+          razorpayStatus: payment.status,
+        });
+      }
+    }
+
+    let pickupDetails = {};
+    if (modeOfService === "pickup" && isPickup) {
+      if (!pickupDate || !pickupTime) {
+        return res.status(400).json({
+          message: "Pickup details required: pickupDate, pickupTime",
+        });
+      }
+      pickupDetails = {
+        pickupDate,
+        pickupTime,
+        pickupStatus: "pending",
+      };
+    }
+
+    const newBooking = new CarWashBooking({
+      userId,
+      carWashId,
+      carWash: {
+        _id: carWash._id,
+        name: carWash.washName,
+        image: carWash.image?.url || carWash.image || "",
+        seater: carWash.seater,
+      },
+      location,
+      bookingDate,
+      note,
+      modeOfPayment,
+      transactionId: transactionId || null,
+      total, // ✅ total now = advancePaid
+      advancePaid: advancePaid || 0, // ✅ store advancePaid
+      paymentStatus,
+      modeOfService,
+      type: type || "",
+      ...pickupDetails
+    });
+
+    const savedBooking = await newBooking.save();
+
+    res.status(201).json({
+      message: "Car Wash Booking created successfully",
+      isSuccessfull: true,
+      carWashBooking: savedBooking,
+    });
+
+  } catch (error) {
+    console.error("Error creating car wash booking:", error);
+    res.status(500).json({
+      message: "Server error",
+      error: error.message,
+      isSuccessfull: false,
+    });
+  }
+};
+
+
+export const getUserCarWashBookings = async (req, res) => {
+  try {
+    const { userId } = req.params; // Get the userId from the URL
+
+    // Step 1: Get all car wash bookings for the user, sorted by createdAt in descending order
+    const carWashBookings = await CarWashBooking.find({ userId }).sort({ createdAt: -1 });
+
+    if (carWashBookings.length === 0) {
+      return res.status(404).json({ message: "No car wash bookings found for this user" });
+    }
+
+    // Step 2: Return the bookings
+    res.status(200).json({
+      message: "Car wash bookings retrieved successfully",
+      isSuccessfull: true,
+      carWashBookings,
+    });
+  } catch (error) {
+    console.error("Error fetching car wash bookings:", error);
+    res.status(500).json({
+      message: "Server error",
+      error: error.message,
+      isSuccessfull: false,
+    });
+  }
+};
+
+
+
+export const createCommonBooking = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const {
+      carRentalCategoryId,
+      vehicleType,
+      startDate,
+      endDate,
+      advancePaid,
+      transactionId
+    } = req.body;
+
+    // 1️⃣ Fetch category name & image
+    const category = await CarRentalCategory.findById(carRentalCategoryId);
+    if (!category) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid car rental category"
+      });
+    }
+
+    // 2️⃣ Razorpay payment logic (if transactionId provided)
+    let paymentStatus = "pending";
+    let razorpayStatus = "";
+
+    if (transactionId) {
+      const payment = await razorpay.payments.fetch(transactionId);
+
+      if (!payment) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid Razorpay payment"
+        });
+      }
+
+      // Capture if authorized
+      if (payment.status === "authorized") {
+        await razorpay.payments.capture(transactionId, payment.amount, payment.currency);
+        paymentStatus = "paid";
+        razorpayStatus = "captured";
+      } 
+      else if (payment.status === "captured") {
+        paymentStatus = "paid";
+        razorpayStatus = "captured";
+      } 
+      else {
+        return res.status(400).json({
+          success: false,
+          message: "Payment not completed",
+          razorpayStatus: payment.status
+        });
+      }
+    }
+
+    // 3️⃣ Create booking (store category name & image directly)
+    const booking = await CommonBooking.create({
+      userId,
+      carRentalCategoryId,
+      carRentalCategoryName: category.name, // ✅ store name
+      carRentalCategoryImage: category.image, // ✅ store image
+      vehicleType,
+      startDate,
+      endDate,
+      advancePaid: advancePaid || 0,
+      transactionId: transactionId || null,
+      paymentStatus,
+      razorpayStatus,
+      bookingStatus: "confirmed" // ✅ Booking confirmed by default
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Common booking created and confirmed successfully",
+      booking
+    });
+
+  } catch (error) {
+    console.error("Create common booking error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+
+
+// 👉 Create Car Decor Booking
+export const createCarDecorBooking = async (req, res) => {
+  try {
+    const {
+      userId,
+      cardecorProductId,
+      location,
+      bookingDate,
+      note,
+      transactionId, // Razorpay payment ID
+      advancePaid, // how much user paid
+      type, // optional
+    } = req.body;
+
+   
+
+    // 2️⃣ Fetch product details
+    const product = await CardecorProduct.findById(cardecorProductId);
+    if (!product) {
+      return res.status(404).json({ message: "Car Decor Product not found" });
+    }
+
+    // 3️⃣ Razorpay payment logic
+    let paymentStatus = "pending";
+    let razorpayStatus = "";
+
+    if (transactionId) {
+      const payment = await razorpay.payments.fetch(transactionId);
+      if (!payment) {
+        return res.status(400).json({ message: "Invalid Razorpay payment" });
+      }
+
+      if (payment.status === "authorized") {
+        await razorpay.payments.capture(transactionId, payment.amount, payment.currency);
+        paymentStatus = "paid";
+        razorpayStatus = "captured";
+      } else if (payment.status === "captured") {
+        paymentStatus = "paid";
+        razorpayStatus = "captured";
+      } else {
+        return res.status(400).json({
+          message: "Payment not captured",
+          razorpayStatus: payment.status,
+        });
+      }
+    }
+
+    // 4️⃣ Create booking
+    const newBooking = new CarDecorBooking({
+      userId,
+      cardecorProductId,
+      cardecorProduct: {
+        _id: product._id,
+        name: product.name,
+        image: product.image?.url || product.image || "",
+      },
+      location,
+      bookingDate,
+      note,
+      advancePaid: advancePaid || 0,
+      transactionId: transactionId || null,
+      paymentStatus,
+      bookingStatus: "confirmed",
+      type: type || "carDecor",
+    });
+
+    const savedBooking = await newBooking.save();
+
+    res.status(201).json({
+      message: "Car Decor Booking created successfully",
+      isSuccessfull: true,
+      booking: savedBooking,
+    });
+
+  } catch (error) {
+    console.error("Error creating car decor booking:", error);
+    res.status(500).json({
+      message: "Server error",
+      error: error.message,
+      isSuccessfull: false,
+    });
+  }
+};
+
+
+
+// Controller to get all bookings for a user
+// Controller to get all bookings for a user including Service Booking
+export const getcommonUserBookings = async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    if (!userId) {
+      return res.status(400).json({ success: false, message: "User ID is required" });
+    }
+
+    // 1️⃣ Fetch Car Wash Bookings
+    const carWashBookings = await CarWashBooking.find({ userId }).lean();
+    const formattedCarWashBookings = carWashBookings.map(b => ({
+      bookingType: "Car Wash",
+      bookingId: b._id,
+      carWashName: b.carWash?.name || "",
+      carWashImage: b.carWash?.image || "",
+      location: b.location,
+      bookingDate: b.bookingDate,
+      modeOfService: b.modeOfService,
+      total: b.total,
+      advancePaid: b.advancePaid,
+      paymentStatus: b.paymentStatus,
+      bookingStatus: b.bookingStatus || "confirmed",
+      pickupDate: b.pickupDate || null,
+      pickupTime: b.pickupTime || null
+    }));
+
+    // 2️⃣ Fetch Common (Car Rental) Bookings
+    const commonBookings = await CommonBooking.find({ userId }).lean();
+    const formattedCommonBookings = commonBookings.map(b => ({
+      bookingType: "Car Rental",
+      bookingId: b._id,
+      categoryName: b.carRentalCategoryName || "",
+      categoryImage: b.carRentalCategoryImage || "",
+      vehicleType: b.vehicleType,
+      startDate: b.startDate,
+      endDate: b.endDate,
+      advancePaid: b.advancePaid,
+      transactionId: b.transactionId || null,
+      paymentStatus: b.paymentStatus,
+      bookingStatus: b.bookingStatus || "confirmed"
+    }));
+
+    // 3️⃣ Fetch Car Decor Bookings
+    const carDecorBookings = await CarDecorBooking.find({ userId }).lean();
+    const formattedCarDecorBookings = carDecorBookings.map(b => ({
+      bookingType: "Car Decor",
+      bookingId: b._id,
+      productName: b.cardecorProduct?.name || "",
+      productImage: b.cardecorProduct?.image || "",
+      location: b.location,
+      bookingDate: b.bookingDate,
+      advancePaid: b.advancePaid,
+      transactionId: b.transactionId || null,
+      paymentStatus: b.paymentStatus,
+      bookingStatus: b.bookingStatus || "confirmed",
+      type: b.type || "carDecor"
+    }));
+
+    // 4️⃣ Fetch Service Bookings
+    const serviceBookings = await ServiceBooking.find({ userId })
+      .populate("userId", "name email mobile")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    for (let booking of serviceBookings) {
+      if (booking.carServiceId) {
+        const service = await ServiceName.findById(booking.carServiceId).lean();
+        booking.carServiceId = {
+          _id: booking.carServiceId,
+          serviceName: service?.serviceName || null,
+          image: service?.image?.url || null
+        };
+      } else {
+        booking.carServiceId = {
+          _id: null,
+          serviceName: null,
+          image: null
+        };
+      }
+
+      booking.bookingType = "Car Service"; // Add type
+    }
+
+    // Combine all bookings
+    const allBookings = [
+      ...formattedCarWashBookings,
+      ...formattedCommonBookings,
+      ...formattedCarDecorBookings,
+      ...serviceBookings
+    ];
+
+    if (allBookings.length === 0) {
+      return res.status(200).json({
+        success: true,
+        message: "No bookings found for this user",
+        bookings: []
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Bookings retrieved successfully",
+      bookings: allBookings
+    });
+
+  } catch (error) {
+    console.error("Error fetching user bookings:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+
+
+

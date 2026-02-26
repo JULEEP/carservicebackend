@@ -415,12 +415,14 @@ export const AllCars = async (req, res) => {
     } else {
       // Step 4: Agar coordinates nahi hain, toh direct all default cars
       console.log('📍 No coordinates, fetching all default cars...');
-      const allCars = await Car.find(baseFilter).limit(50);
-      // Filter out booked cars
-      cars = allCars.filter(car => 
-        !isCarBookedForDates(car, userRentalStartDate, userRentalEndDate, userFrom, userTo)
-      );
-      console.log(`🚗 Default cars found: ${allCars.length}, After booking filter: ${cars.length}`);
+
+      // Fetch 3-4 default cars without any filter or location
+      const fallbackCars = await Car.find({ status: 'active' }).limit(4); // Fetch 4 default cars
+
+      // No need to apply other filters because we're showing fallback cars
+      cars = fallbackCars;
+
+      console.log(`🚗 Default cars found: ${fallbackCars.length}`);
     }
 
     // Final check: Agar koi car nahi mila toh empty array bhejo

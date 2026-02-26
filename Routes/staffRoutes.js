@@ -22,7 +22,12 @@ import {
     verifyStaffOtp,
     //resendStaffOTP,
     uploadUserDocumentsByStaff,
-    uploadDelayedPaymentProof
+    uploadDelayedPaymentProof,
+    uploadCustomerTookCarDetails,
+    updateUserDocumentsByStaff,
+    updateStaffPaymentStatus,
+    removeCarImagesFromCompletedBookings,
+    getcommonUserBookings
  } from '../Controller/StaffController.js'; // Import StaffController
 
 const router = express.Router();
@@ -59,6 +64,14 @@ router.post('/carreturnimages/:bookingId', uploadCarReturnImages);
 // staffRoutes.js
 router.post('/upload-documents/:userId', uploadUserDocumentsByStaff);
 router.post('/upload-delaypaymentproof/:bookingId', uploadDelayedPaymentProof);
+router.post('/upload-customerdetails/:bookingId', uploadCustomerTookCarDetails);
+router.put('/update-documents/:userId', updateUserDocumentsByStaff);
+
+router.put('/replacedpaymentstatus/:bookingId', updateStaffPaymentStatus);
+
+router.post('/removecarimages', removeCarImagesFromCompletedBookings);
+router.get("/getcommonbooking", getcommonUserBookings);
+
 
 
 

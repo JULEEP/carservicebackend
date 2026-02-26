@@ -32,6 +32,24 @@ import {
      verifyForgotPassword,
      setNewPassword,
      resendOtp,
+     createServiceBooking,
+     getAllServiceBookings,
+     createUserCar,
+     getMyCars,
+     editUserCar,
+     deleteUserCar,
+     getMyCurrentServiceCar,
+     setMyCurrentServiceCar,
+     getMyServiceBookings,
+     addToCart,
+     getCart,
+     removeFromCart,
+     getCarWashesByUser,
+     createCarWashBooking,
+     getUserCarWashBookings,
+     createCommonBooking,
+     createCarDecorBooking,
+     getcommonUserBookings,
     } from '../Controller/UserController.js'; // Import UserController
 
 const router = express.Router();
@@ -96,6 +114,34 @@ router.post('/verify-forgot-password', verifyForgotPassword);
 // User ID is passed as a URL parameter
 router.post('/set-new-password', setNewPassword); 
 router.post('/resendotp', resendOtp);  
+
+router.post("/carservicebooking/:userId", createServiceBooking);
+router.get("/allservicebooking/:userId", getMyServiceBookings);
+
+router.post("/createmycar/:userId", createUserCar);
+
+router.get("/mycars/:userId", getMyCars);
+
+router.put("/editusercar/:userId/:userCarId", editUserCar);
+
+router.delete("/deleteusercar/:userId/:userCarId", deleteUserCar);
+
+router.get("/mycurrentcar/:userId", getMyCurrentServiceCar);
+
+router.put("/set-current-car", setMyCurrentServiceCar);
+router.post("/addtocart/:userId", addToCart);
+router.get("/getcart/:userId", getCart);
+router.delete("/removepackagefromcart/:userId", removeFromCart);
+router.get("/getcarwashlist/:userId", getCarWashesByUser);
+
+router.post("/carwashbooking", createCarWashBooking);
+router.get("/allcarwashbooking/:userId", getUserCarWashBookings);
+
+router.post("/commonbooking/:userId", createCommonBooking);
+router.post("/cardecorbooking", createCarDecorBooking);
+router.get("/getcommonbooking/:userId", getcommonUserBookings);
+
+
 
 
 

@@ -44,6 +44,8 @@ const bookingSchema = new Schema({
   default: '',  // empty string by default
 },
 
+  sendAvailabilitySms: { type: Boolean, default: false },  // <-- Add this field
+
 depositeProof: [
   {
     url: { type: String, required: true },
@@ -95,6 +97,28 @@ extensions: [
   }
 ],
 
+
+carReplacementHistory: [
+  {
+    oldCarId: { type: Schema.Types.ObjectId, ref: 'Car' },
+    newCarId: { type: Schema.Types.ObjectId, ref: 'Car' },
+    replacedAt: { type: Date, default: Date.now },
+    paymentAdjustment: { type: Number, default: 0 },
+    extraPaymentRequired: { type: Boolean, default: false },
+    staffPaymentDue: { type: Number, default: 0 },
+    staffPaymentStatus: { type: String, default: 'pending' },
+    transactionId: { type: String },
+    paymentStatus: { type: String, enum: ['pending', 'paid'] },
+  }
+],
+
+
+customerTookCar: {
+  name: String,
+  mobile: String,
+  image: String,
+  uploadedAt: Date,
+},
   paymentStatus: {
     type: String,
     enum: ['pending', 'Pending', 'Paid', 'unpaid', 'Partial', 'Cash on Delivery'],

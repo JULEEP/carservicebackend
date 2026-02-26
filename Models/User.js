@@ -98,6 +98,20 @@ totalWalletAmount: {
     }
   ],
 
+   myCars: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "UserCar",
+      },
+    ],
+
+    currentCar: {
+  type: mongoose.Schema.Types.ObjectId,
+  ref: "UserCar",
+  default: null,
+},
+
+
  documents: {
   aadharCard: {
     type: new mongoose.Schema({
